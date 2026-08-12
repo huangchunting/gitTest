@@ -1,0 +1,3159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>工业在线气相色谱仪 — 3D 工作流程演示</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+            --panel-bg: rgba(16, 16, 32, 0.92);
+            --text: #e0e0e0;
+            --accent: #4fc3f7;
+            --accent2: #ffb74d;
+            --danger: #ef5350;
+            --success: #66bb6a;
+            --border: rgba(255, 255, 255, 0.12);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg); overflow: hidden;
+            font-family: 'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+            user-select: none; -webkit-user-select: none;
+            height: 100vh; width: 100vw;
+        }
+        #three-canvas { position:fixed; top:0; left:0; width:100%; height:100%; z-index:1; }
+
+
+        #control-bar {
+            position:fixed; bottom:16px; left:50%; transform:translateX(-50%); z-index:10;
+            background:var(--panel-bg); border:1px solid var(--border);
+            border-radius:14px; padding:12px 20px; display:flex; align-items:center;
+            gap:14px; backdrop-filter:blur(10px); flex-wrap:wrap; justify-content:center;
+        }
+        #control-bar button {
+            background:rgba(255,255,255,0.08); border:1px solid var(--border);
+            color:var(--text); padding:8px 16px; border-radius:8px;
+            cursor:pointer; font-size:14px; transition:all 0.2s; white-space:nowrap;
+        }
+        #control-bar button:hover { background:rgba(255,255,255,0.16); border-color:var(--accent); }
+        #control-bar .sep { color:rgba(255,255,255,0.25); font-size:16px; }
+        #control-bar .btn-view { font-size:11px; padding:6px 10px; opacity:0.7; }
+        #control-bar .btn-view:hover { opacity:1; }
+        #control-bar .btn-view.active { opacity:1; border-color:var(--accent2); background:rgba(255,183,77,0.15); }
+        #speed-label { color:var(--text); font-size:13px; min-width:55px; text-align:center; }
+        #speed-slider { width:80px; accent-color:var(--accent); }
+
+        #stage-indicator { display:flex; gap:6px; align-items:center; }
+        .stage-dot { width:10px; height:10px; border-radius:50%; background:rgba(255,255,255,0.2); transition:all 0.3s; }
+        .stage-dot.done { background:var(--success); }
+        .stage-dot.current { background:var(--accent2); box-shadow:0 0 8px var(--accent2); }
+
+        #legend {
+            position:fixed; top:16px; left:16px; z-index:10;
+            background:var(--panel-bg); border:1px solid var(--border);
+            border-radius:10px; padding:10px 14px; backdrop-filter:blur(10px);
+            display:flex; flex-direction:column; gap:5px;
+        }
+        #legend .item { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text); }
+        #legend .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+
+        #title-bar {
+            position:fixed; top:16px; left:50%; transform:translateX(-50%); z-index:10;
+            color:var(--text); font-size:18px; font-weight:600; opacity:0.9;
+            pointer-events:none; text-shadow:0 0 20px rgba(0,0,0,0.6);
+        }
+        #stage-info {
+            position:fixed; top:50px; left:50%; transform:translateX(-50%); z-index:10;
+            display:flex; flex-direction:column; align-items:center; gap:4px;
+            pointer-events:none; transition:all 0.3s;
+        }
+        #stage-info-title {
+            font-size:22px; font-weight:700; color:#ffb74d;
+            text-shadow:0 0 12px rgba(255,180,60,0.6);
+            letter-spacing:2px;
+        }
+        #stage-info-desc {
+            font-size:13px; color:#ccc; opacity:0.85;
+            background:rgba(10,10,20,0.7); padding:2px 14px; border-radius:10px;
+        }
+        #stage-info.highlight #stage-info-title {
+            animation:pulse-title 0.3s ease-out;
+        }
+        @keyframes pulse-title {
+            0% { transform:scale(1.3); color:#ff5252; }
+            100% { transform:scale(1); color:#ffb74d; }
+        }
+        #hint {
+            position:fixed; bottom:100px; left:50%; transform:translateX(-50%); z-index:10;
+            color:var(--text); font-size:11px; opacity:0.45; pointer-events:none;
+            background:rgba(16,16,32,0.7); padding:4px 12px; border-radius:6px;
+        }
+        /* ---- 3D 物件标注 ---- */
+        .label-3d {
+            color: #e8e8e8;
+            font-size: 11px;
+            font-weight: 500;
+            font-family: 'PingFang SC','Microsoft YaHei',sans-serif;
+            background: rgba(10,10,20,0.78);
+            padding: 3px 8px;
+            border-radius: 4px;
+            border: 1px solid rgba(255,255,255,0.18);
+            white-space: nowrap;
+            pointer-events: none;
+            text-shadow: 0 0 6px rgba(0,0,0,0.6);
+            letter-spacing: 0.5px;
+        }
+        .label-3d.cabinet { font-size:13px; font-weight:600; color:#ddeeff; border-color:rgba(100,160,220,0.4); }
+        .label-3d.pipe { font-size:10px; color:#ddcc88; background:rgba(10,10,20,0.65); }
+        @media (max-width:768px) {
+            #control-bar { padding:10px 14px; gap:8px; }
+            #control-bar button { padding:6px 12px; font-size:12px; }
+            #legend { top:8px; left:8px; padding:6px 10px; }
+            .label-3d { font-size:9px; padding:2px 5px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="title-bar">工业在线气相色谱仪 — 3D 工作流程演示</div>
+
+<div id="stage-info">
+    <span id="stage-info-title">准备就绪</span>
+    <span id="stage-info-desc">待机（电磁阀ON·阀INJECT位）：载气N₂吹扫定量环→色谱柱 ｜ EPC→电磁阀→9→(8↔9)→8→B→10→(1↔10)→1→环→4→(4↔5)→5→柱</span>
+</div>
+
+<div id="legend">
+    <div class="item"><span class="dot" style="background:#ff5252;"></span> 组分A（轻/快）</div>
+    <div class="item"><span class="dot" style="background:#ffb74d;"></span> 组分B（中速）</div>
+    <div class="item"><span class="dot" style="background:#4fc3f7;"></span> 组分C（中慢）</div>
+    <div class="item"><span class="dot" style="background:#81c784;"></span> 组分D（重/慢）</div>
+    <div class="item"><span class="dot" style="background:#88ccff;"></span> 载气（N₂）</div>
+</div>
+
+
+<div id="control-bar">
+    <button id="btn-start" title="开始演示">▶ 开始</button>
+    <button id="btn-ignite" title="手动点火FID">🔥 点火</button>
+    <button id="btn-pause" title="暂停">⏸ 暂停</button>
+    <button id="btn-reset" title="重置">↺ 重置</button>
+    <span id="speed-label">速度: 1x</span>
+    <input type="range" id="speed-slider" min="0.5" max="3" step="0.25" value="1">
+    <span class="sep">|</span>
+    <button class="btn-view" data-view="overview" title="全景 0">全景</button>
+    <button class="btn-view" data-view="front" title="正面 1">正面</button>
+    <button class="btn-view" data-view="right" title="右侧 2">右侧</button>
+    <button class="btn-view" data-view="top" title="俯视 3">俯视</button>
+    <button class="btn-view" data-view="oven" title="温箱 4">温箱</button>
+    <button class="btn-view" data-view="screen" title="屏幕 5">屏幕</button>
+    <div id="stage-indicator">
+        <span class="stage-dot" data-stage="0" title="采样"></span>
+        <span class="stage-dot" data-stage="1" title="进样"></span>
+        <span class="stage-dot" data-stage="2" title="分离"></span>
+        <span class="stage-dot" data-stage="3" title="检测"></span>
+        <span class="stage-dot" data-stage="4" title="完成"></span>
+    </div>
+</div>
+
+<div id="hint">🖱 拖拽旋转 | 滚轮缩放 | 右键平移  |  空格=开始 P=暂停 R=重置  |  0-5=视角 1=正 2=右 3=俯 4=温箱 5=屏幕</div>
+
+<canvas id="three-canvas"></canvas>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+// ======================== DOM ========================
+const canvas3D = document.getElementById('three-canvas');
+const btnStart = document.getElementById('btn-start');
+const btnIgnite = document.getElementById('btn-ignite');
+const btnPause = document.getElementById('btn-pause');
+const btnReset = document.getElementById('btn-reset');
+const speedSlider = document.getElementById('speed-slider');
+const speedLabel = document.getElementById('speed-label');
+const stageDots = document.querySelectorAll('.stage-dot');
+const stageInfoTitle = document.getElementById('stage-info-title');
+const stageInfoDesc = document.getElementById('stage-info-desc');
+const stageInfoBox = document.getElementById('stage-info');
+
+// ======================== CONFIG ========================
+const CONFIG = {
+    particleCount: 300,
+    componentColors: [0xff5252, 0xffb74d, 0x4fc3f7, 0x81c784],
+    componentSpeeds: [1.80, 1.20, 0.75, 0.45],  // 拉开速度差距，增强分离效果
+    stageDurations: { 0: 4.0, 1: 1.5, 2: 7.0, 3: 4.0, 4: 0, 5: 1.0 }, // SAMPLING/INJECTING/SEPARATING/DETECTING/COMPLETE/STABILIZING
+    ignitingDuration: 1.5,                    // FID 点火阶段时长
+    columnTurns: 7,
+    columnOuterRadius: 0.18,
+    columnInnerRadius: 0.015,
+    preColumnTurns: 2,
+    preColumnOuterRadius: 0.12,
+    columnSamplePoints: 20,
+    particleBaseSpeed: 1.2,  // 适配缩短后的色谱柱（约5单位路径）
+};
+
+// ======================== 场景初始化 ========================
+const renderer = new THREE.WebGLRenderer({ canvas: canvas3D, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+// CSS2D 渲染器（物件标注）
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(window.innerWidth, window.innerHeight);
+labelRenderer.domElement.style.position = 'fixed';
+labelRenderer.domElement.style.top = '0';
+labelRenderer.domElement.style.left = '0';
+labelRenderer.domElement.style.pointerEvents = 'none'; // 标注不阻挡鼠标
+labelRenderer.domElement.style.zIndex = '5';
+document.body.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e);
+scene.fog = new THREE.Fog(0x1a1a2e, 8, 24);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 50);
+camera.position.set(1.8, 0.2, 3.5);
+camera.lookAt(0, 0.1, 0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, -0.2, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.8;
+controls.maxDistance = 10;
+controls.maxPolarAngle = Math.PI * 0.7;
+controls.update();
+
+// ---- 光照 ----
+scene.add(new THREE.AmbientLight(0x404060, 2.0));
+scene.add(new THREE.HemisphereLight(0x8899cc, 0x334466, 0.7));
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 3.0);
+keyLight.position.set(5, 8, 4);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.camera.near = 0.5; keyLight.shadow.camera.far = 30;
+keyLight.shadow.camera.left = -5; keyLight.shadow.camera.right = 5;
+keyLight.shadow.camera.top = 5; keyLight.shadow.camera.bottom = -5;
+keyLight.shadow.bias = -0.0001;
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0x8899ff, 0.7);
+fillLight.position.set(-3, 1, -2);
+scene.add(fillLight);
+
+// ---- 地面 ----
+const floorGeo = new THREE.PlaneGeometry(16, 16);
+const floor = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: 0x2a2a3a, roughness: 0.8, metalness: 0.1 }));
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -1.55;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const gridHelper = new THREE.PolarGridHelper(5, 40, 30, 64, 0x334455, 0x223344);
+gridHelper.position.y = -1.54;
+scene.add(gridHelper);
+
+// ======================== 材质工厂 ========================
+function mat(color, opts = {}) {
+    return new THREE.MeshStandardMaterial({ color, roughness: opts.roughness ?? 0.5, metalness: opts.metalness ?? 0.35, ...opts });
+}
+
+// ======================== 3D 模型 ========================
+
+// -- 防爆机柜（Siemens Maxum II PGC 三区布局，加固版）--
+function createCabinet() {
+    const group = new THREE.Group();
+    const w = 1.3, h = 2.0, d = 0.8;
+
+    // 半透明外壳
+    const shellGeo = new THREE.BoxGeometry(w, h, d);
+    const shellMat = new THREE.MeshPhysicalMaterial({
+        color: 0xc0cad4, roughness: 0.15, metalness: 0.60,
+        transparent: true, opacity: 0.10, envMapIntensity: 0.3, depthWrite: false,
+    });
+    const shell = new THREE.Mesh(shellGeo, shellMat);
+    shell.renderOrder = 1;
+    group.add(shell);
+
+    // 结构框架
+    const edgeGeo = new THREE.EdgesGeometry(shellGeo);
+    const edgeLine = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: 0x889999, transparent: true, opacity: 0.45 }));
+    group.add(edgeLine);
+
+    // 柜顶排气孔
+    const ventGeo = new THREE.BoxGeometry(0.86, 0.04, 0.45);
+    const vent = new THREE.Mesh(ventGeo, mat(0x667788, { roughness: 0.2, metalness: 0.6 }));
+    vent.position.set(0, h / 2 - 0.06, 0);
+    group.add(vent);
+
+    // 机柜底座
+    const baseGeo = new THREE.BoxGeometry(w + 0.1, 0.08, d + 0.1);
+    const base = new THREE.Mesh(baseGeo, mat(0x3a3d42, { roughness: 0.3, metalness: 0.7 }));
+    base.position.y = -h / 2 - 0.04;
+    base.castShadow = true; base.receiveShadow = true;
+    group.add(base);
+
+    // === 三区水平分隔板 ===
+    function addShelf(y) {
+        const shelfGeo = new THREE.BoxGeometry(w - 0.04, 0.02, d - 0.06);
+        const shelf = new THREE.Mesh(shelfGeo, mat(0x667788, { roughness: 0.3, metalness: 0.65 }));
+        shelf.position.y = y;
+        group.add(shelf);
+    }
+    addShelf(0.45);   // 电子区/气路区分隔
+    addShelf(-0.05);  // 气路区/温箱区分隔
+
+    // 后部安装背板（电子区和气路区）
+    const backPlateGeo = new THREE.BoxGeometry(w - 0.08, 1.1, 0.02);
+    const backPlate = new THREE.Mesh(backPlateGeo, mat(0x4a5566, { roughness: 0.25, metalness: 0.7 }));
+    backPlate.position.set(0, 0.2, -d / 2 + 0.03);
+    group.add(backPlate);
+
+    // === 前门 ===
+    const doorGroup = new THREE.Group();
+
+    // 门框（半透明钣金）
+    const doorFrameGeo = new THREE.BoxGeometry(w - 0.04, h - 0.1, 0.03);
+    const doorFrameMat = new THREE.MeshStandardMaterial({
+        color: 0x7a8a9a, roughness: 0.2, metalness: 0.6,
+        transparent: true, opacity: 0.08, depthWrite: false,
+    });
+    const doorFrame = new THREE.Mesh(doorFrameGeo, doorFrameMat);
+    doorFrame.position.set(0, 0, d / 2 + 0.015);
+    doorFrame.renderOrder = 2;
+    doorGroup.add(doorFrame);
+
+    // 防爆玻璃视窗
+    const glassH = h * 0.65;
+    const glassGeo = new THREE.BoxGeometry(w - 0.24, glassH, 0.008);
+    const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xaaddff, roughness: 0.04, metalness: 0.04,
+        transparent: true, opacity: 0.06, envMapIntensity: 0.3, depthWrite: false,
+    });
+    const glass = new THREE.Mesh(glassGeo, glassMat);
+    glass.position.set(0, 0.1, d / 2 + 0.035);
+    glass.renderOrder = 3;
+    glass.name = 'cabinetGlass';
+    doorGroup.add(glass);
+
+    // === HMI 彩色触摸屏（门面上部中央，加大） ===
+    const hmiFrameGeo = new THREE.BoxGeometry(0.38, 0.28, 0.012);
+    const hmiFrame = new THREE.Mesh(hmiFrameGeo, mat(0x222222, { roughness: 0.1, metalness: 0.9 }));
+    hmiFrame.position.set(0, 0.62, d / 2 + 0.045);
+    hmiFrame.renderOrder = 4;
+    doorGroup.add(hmiFrame);
+
+    const hmiScreenGeo = new THREE.BoxGeometry(0.32, 0.22, 0.006);
+    const hmiScreenMat = new THREE.MeshStandardMaterial({
+        color: 0x1a2a3a, roughness: 0.05, metalness: 0.05,
+        emissive: 0x3366aa, emissiveIntensity: 0.4,
+    });
+    const hmiScreen = new THREE.Mesh(hmiScreenGeo, hmiScreenMat);
+    hmiScreen.position.set(0, 0.62, d / 2 + 0.054);
+    hmiScreen.renderOrder = 5;
+    hmiScreen.name = 'hmiScreen';
+    doorGroup.add(hmiScreen);
+
+    // Siemens 徽标区（屏幕上方）
+    const logoGeo = new THREE.BoxGeometry(0.20, 0.025, 0.004);
+    const logo = new THREE.Mesh(logoGeo, mat(0x00aa88, { roughness: 0.1, metalness: 0.2, emissive: 0x00aa88, emissiveIntensity: 0.4 }));
+    logo.position.set(0, 0.74, d / 2 + 0.056);
+    logo.renderOrder = 5;
+    doorGroup.add(logo);
+
+    group.add(doorGroup);
+
+    // 门把手（右侧）
+    const handleGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8);
+    const handle = new THREE.Mesh(handleGeo, mat(0x99aa99, { roughness: 0.15, metalness: 0.8 }));
+    handle.position.set(w / 2 - 0.08, 0.15, d / 2 + 0.05);
+    handle.rotation.x = Math.PI / 2;
+    group.add(handle);
+
+    // 防爆标志牌（Ex d，右上角）
+    const plateGeo = new THREE.BoxGeometry(0.14, 0.09, 0.005);
+    const plate = new THREE.Mesh(plateGeo, mat(0xffcc00, { roughness: 0.2, metalness: 0.3, emissive: 0xffcc00, emissiveIntensity: 0.2 }));
+    plate.position.set(w / 2 - 0.1, h / 2 - 0.18, d / 2 + 0.005);
+    group.add(plate);
+
+    return group;
+}
+
+// -- 载气钢瓶（外部独立设备，参考工业高压气瓶建模）--
+function createGasCylinder(labelColor = 0x4488bb) {
+    const group = new THREE.Group();
+    const bodyRadius = 0.16;
+    const bodyHeight = 0.72;
+
+    // === 底座（加宽底部环） ===
+    const baseGeo = new THREE.CylinderGeometry(bodyRadius + 0.015, bodyRadius + 0.02, 0.04, 32);
+    const base = new THREE.Mesh(baseGeo, mat(0x3a3e44, { roughness: 0.2, metalness: 0.8 }));
+    base.position.y = -bodyHeight / 2 - 0.02;
+    base.castShadow = true;
+    group.add(base);
+
+    // === 主体筒身 ===
+    const bodyGeo = new THREE.CylinderGeometry(bodyRadius, bodyRadius, bodyHeight, 32);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 0.22, metalness: 0.72 });
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.castShadow = true; body.receiveShadow = true;
+    group.add(body);
+
+    // === 圆顶肩部（半球顶） ===
+    const domeGeo = new THREE.SphereGeometry(bodyRadius, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const dome = new THREE.Mesh(domeGeo, new THREE.MeshStandardMaterial({ color: 0x505860, roughness: 0.22, metalness: 0.72 }));
+    dome.position.y = bodyHeight / 2;
+    group.add(dome);
+
+    // === 肩部色带（气瓶颜色标识，中国国标风格） ===
+    const bandGeo = new THREE.TorusGeometry(bodyRadius - 0.005, 0.025, 8, 32);
+    const band = new THREE.Mesh(bandGeo, mat(labelColor, { roughness: 0.35, metalness: 0.05, emissive: labelColor, emissiveIntensity: 0.25 }));
+    band.position.y = bodyHeight / 2 - 0.04;
+    band.rotation.x = Math.PI / 2;
+    group.add(band);
+
+    // === 颈部过渡环 ===
+    const neckBaseGeo = new THREE.CylinderGeometry(0.08, bodyRadius, 0.08, 32);
+    const neckBase = new THREE.Mesh(neckBaseGeo, mat(0x556068, { roughness: 0.25, metalness: 0.7 }));
+    neckBase.position.y = bodyHeight / 2 + bodyRadius * 0.85;
+    group.add(neckBase);
+
+    // === 颈部护圈（保护环） ===
+    const guardRingGeo = new THREE.TorusGeometry(0.09, 0.015, 8, 24);
+    const guardRing = new THREE.Mesh(guardRingGeo, mat(0x667780, { roughness: 0.2, metalness: 0.75 }));
+    guardRing.position.y = bodyHeight / 2 + bodyRadius * 0.85 + 0.01;
+    guardRing.rotation.x = Math.PI / 2;
+    group.add(guardRing);
+
+    // === 阀座（颈部上升柱体） ===
+    const neckGeo = new THREE.CylinderGeometry(0.04, 0.07, 0.10, 16);
+    const neck = new THREE.Mesh(neckGeo, mat(0x8899aa, { roughness: 0.15, metalness: 0.8 }));
+    neck.position.y = bodyHeight / 2 + bodyRadius * 0.85 + 0.05;
+    group.add(neck);
+
+    // === 主阀门体（黄铜色） ===
+    const valveBodyGeo = new THREE.CylinderGeometry(0.038, 0.042, 0.10, 16);
+    const valveBody = new THREE.Mesh(valveBodyGeo, mat(0xccaa66, { roughness: 0.15, metalness: 0.85 }));
+    valveBody.position.y = bodyHeight / 2 + bodyRadius * 0.85 + 0.13;
+    group.add(valveBody);
+
+    // === 阀门顶部手轮 ===
+    const handwheelGeo = new THREE.TorusGeometry(0.04, 0.012, 6, 16);
+    const handwheel = new THREE.Mesh(handwheelGeo, mat(0xdd4444, { roughness: 0.1, metalness: 0.5 }));
+    handwheel.position.y = bodyHeight / 2 + bodyRadius * 0.85 + 0.19;
+    handwheel.rotation.x = Math.PI / 2;
+    group.add(handwheel);
+
+    // 手轮中心柱
+    const wheelHubGeo = new THREE.CylinderGeometry(0.015, 0.018, 0.03, 8);
+    const wheelHub = new THREE.Mesh(wheelHubGeo, mat(0xbb9966, { roughness: 0.12, metalness: 0.8 }));
+    wheelHub.position.y = bodyHeight / 2 + bodyRadius * 0.85 + 0.19;
+    group.add(wheelHub);
+
+    // === 出气口（水平，Swagelok 卡套接头风格） ===
+    const outletPortY = bodyHeight / 2 + bodyRadius * 0.85 + 0.11;
+
+    // 出气口基座
+    const portBaseGeo = new THREE.CylinderGeometry(0.018, 0.022, 0.03, 12);
+    const portBase = new THREE.Mesh(portBaseGeo, mat(0xbb9966, { roughness: 0.12, metalness: 0.85 }));
+    portBase.rotation.z = Math.PI / 2;
+    portBase.position.set(0.04, outletPortY, 0);
+    group.add(portBase);
+
+    // 出气口管道
+    const portPipeGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.05, 12);
+    const portPipe = new THREE.Mesh(portPipeGeo, mat(0x99aabb, { roughness: 0.1, metalness: 0.85 }));
+    portPipe.rotation.z = Math.PI / 2;
+    portPipe.position.set(0.07, outletPortY, 0);
+    group.add(portPipe);
+
+    // 卡套螺母
+    const nutGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.018, 6);
+    const nut = new THREE.Mesh(nutGeo, mat(0xccbb88, { roughness: 0.12, metalness: 0.8 }));
+    nut.rotation.z = Math.PI / 2;
+    nut.position.set(0.10, outletPortY, 0);
+    group.add(nut);
+
+    // === 压力表（仿工业压力表：表壳+玻璃面+表盘+指针+连接杆） ===
+    const gaugeGroup = new THREE.Group();
+
+    // 连接杆（从阀门到表体）
+    const stemGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.04, 8);
+    const stem = new THREE.Mesh(stemGeo, mat(0xbb9966, { roughness: 0.12, metalness: 0.85 }));
+    stem.position.set(-0.018, 0, 0);
+    gaugeGroup.add(stem);
+
+    // 表壳后盖
+    const backCaseGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.008, 24);
+    const backCase = new THREE.Mesh(backCaseGeo, mat(0x2a2a2a, { roughness: 0.2, metalness: 0.7 }));
+    backCase.position.y = 0.002;
+    gaugeGroup.add(backCase);
+
+    // 表壳主体
+    const caseBodyGeo = new THREE.CylinderGeometry(0.026, 0.024, 0.010, 24);
+    const caseBody = new THREE.Mesh(caseBodyGeo, mat(0x3a3a3a, { roughness: 0.15, metalness: 0.75 }));
+    caseBody.position.y = 0.010;
+    gaugeGroup.add(caseBody);
+
+    // 金属边框（表圈）
+    const bezelGeo = new THREE.TorusGeometry(0.025, 0.004, 8, 24);
+    const bezel = new THREE.Mesh(bezelGeo, mat(0x555555, { roughness: 0.1, metalness: 0.85 }));
+    bezel.position.y = 0.016;
+    bezel.rotation.x = Math.PI / 2;
+    gaugeGroup.add(bezel);
+
+    // 表盘面（白色）
+    const dialGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.002, 24);
+    const dialMat = new THREE.MeshStandardMaterial({ color: 0xf8f8f0, roughness: 0.3, metalness: 0.05 });
+    const dial = new THREE.Mesh(dialGeo, dialMat);
+    dial.position.y = 0.017;
+    gaugeGroup.add(dial);
+
+    // 指针（细长菱形）
+    const needleGroup = new THREE.Group();
+    const needleBodyGeo = new THREE.BoxGeometry(0.003, 0.016, 0.001);
+    const needleBody = new THREE.Mesh(needleBodyGeo, mat(0xcc2200, { roughness: 0.1, metalness: 0.3 }));
+    needleBody.position.y = 0.006;
+    needleGroup.add(needleBody);
+    // 指针尾部
+    const needleTailGeo = new THREE.BoxGeometry(0.003, 0.005, 0.001);
+    const needleTail = new THREE.Mesh(needleTailGeo, mat(0x333333, { roughness: 0.1, metalness: 0.4 }));
+    needleTail.position.y = -0.006;
+    needleGroup.add(needleTail);
+    // 中心帽
+    const capGeo = new THREE.CylinderGeometry(0.004, 0.004, 0.002, 8);
+    const cap = new THREE.Mesh(capGeo, mat(0x444444, { roughness: 0.1, metalness: 0.5 }));
+    cap.rotation.x = Math.PI / 2;
+    needleGroup.add(cap);
+    needleGroup.position.set(0, 0.018, 0);
+    needleGroup.rotation.z = -0.45;  // 指针偏转角度
+    gaugeGroup.add(needleGroup);
+
+    // 刻度环（内圈细环）
+    const scaleRingGeo = new THREE.TorusGeometry(0.019, 0.002, 4, 24);
+    const scaleRing = new THREE.Mesh(scaleRingGeo, mat(0x222222, { roughness: 0.2, metalness: 0.3 }));
+    scaleRing.position.y = 0.0175;
+    scaleRing.rotation.x = Math.PI / 2;
+    gaugeGroup.add(scaleRing);
+
+    // 玻璃表蒙（透明）
+    const glassGeo = new THREE.CylinderGeometry(0.023, 0.023, 0.002, 24);
+    const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xeeeeff, roughness: 0.05, metalness: 0.0,
+        transparent: true, opacity: 0.35, depthWrite: false,
+    });
+    const glass = new THREE.Mesh(glassGeo, glassMat);
+    glass.position.y = 0.019;
+    glass.renderOrder = 1;
+    gaugeGroup.add(glass);
+
+    gaugeGroup.position.set(-0.048, bodyHeight / 2 + bodyRadius * 0.85 + 0.11, 0);
+    gaugeGroup.rotation.x = Math.PI / 2;
+    group.add(gaugeGroup);
+
+    return group;
+}
+
+// -- 样品预处理（Siemens 风格：双级过滤 + 调压 + 流量指示，面板式模块） --
+function createSamplePrep() {
+    const group = new THREE.Group();
+
+    // ===== 安装底板（面板式，带安装孔） =====
+    const plateGeo = new THREE.BoxGeometry(0.26, 0.58, 0.03);
+    const plate = new THREE.Mesh(plateGeo, mat(0x5a6b7c, { roughness: 0.25, metalness: 0.70 }));
+    group.add(plate);
+
+    // 底板安装孔（四角）
+    for (let [mx, my] of [[-0.10, 0.25], [0.10, 0.25], [-0.10, -0.25], [0.10, -0.25]]) {
+        const holeGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.035, 8);
+        const hole = new THREE.Mesh(holeGeo, mat(0x333333, { roughness: 0.5, metalness: 0.3 }));
+        hole.position.set(mx, my, 0.015);
+        group.add(hole);
+    }
+
+    // ===== 凝聚过滤器（Coalescing Filter，上部，去除液体） =====
+    const coalescerGroup = new THREE.Group();
+
+    // 滤杯（透明效果）
+    const bowlGeo = new THREE.CylinderGeometry(0.04, 0.042, 0.13, 16);
+    const bowlMat = new THREE.MeshPhysicalMaterial({
+        color: 0xccddee, roughness: 0.15, metalness: 0.10,
+        transparent: true, opacity: 0.25, depthWrite: true,
+    });
+    const bowl = new THREE.Mesh(bowlGeo, bowlMat);
+    bowl.position.set(0, 0, 0.06);
+    coalescerGroup.add(bowl);
+
+    // 滤头顶盖
+    const headGeo = new THREE.CylinderGeometry(0.042, 0.044, 0.025, 16);
+    const head = new THREE.Mesh(headGeo, mat(0x778899, { roughness: 0.15, metalness: 0.75 }));
+    head.position.set(0, 0.075, 0.06);
+    coalescerGroup.add(head);
+
+    // 底部排污阀
+    const drainGeo = new THREE.CylinderGeometry(0.015, 0.018, 0.035, 8);
+    const drain = new THREE.Mesh(drainGeo, mat(0x887766, { roughness: 0.12, metalness: 0.80 }));
+    drain.position.set(0, -0.08, 0.06);
+    coalescerGroup.add(drain);
+
+    // 排污手轮
+    const wheelGeo = new THREE.TorusGeometry(0.02, 0.005, 4, 8);
+    const wheel = new THREE.Mesh(wheelGeo, mat(0xaa4444, { roughness: 0.10, metalness: 0.60 }));
+    wheel.position.set(0, -0.10, 0.06);
+    coalescerGroup.add(wheel);
+
+    // 进口/出口管接头（两侧）
+    for (let side of [-1, 1]) {
+        const fitGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.04, 8);
+        const fit = new THREE.Mesh(fitGeo, mat(0x99aabb, { roughness: 0.10, metalness: 0.85 }));
+        fit.rotation.z = Math.PI / 2;
+        fit.position.set(side * 0.05, 0.065, 0.06);
+        coalescerGroup.add(fit);
+    }
+
+    coalescerGroup.position.set(0, 0.16, 0);
+    group.add(coalescerGroup);
+
+    // ===== 膜式过滤器（Membrane Filter，中部，去除颗粒） =====
+    const membraneGroup = new THREE.Group();
+
+    const memBodyGeo = new THREE.CylinderGeometry(0.032, 0.034, 0.10, 16);
+    const memBody = new THREE.Mesh(memBodyGeo, mat(0x8899aa, { roughness: 0.18, metalness: 0.70 }));
+    memBody.position.set(0, 0, 0.06);
+    membraneGroup.add(memBody);
+
+    // 顶盖
+    const memHeadGeo = new THREE.CylinderGeometry(0.034, 0.036, 0.02, 16);
+    const memHead = new THREE.Mesh(memHeadGeo, mat(0x6a7a8a, { roughness: 0.15, metalness: 0.75 }));
+    memHead.position.set(0, 0.058, 0.06);
+    membraneGroup.add(memHead);
+
+    // 底部封堵
+    const memBaseGeo = new THREE.CylinderGeometry(0.028, 0.032, 0.018, 16);
+    const memBase = new THREE.Mesh(memBaseGeo, mat(0x778899, { roughness: 0.15, metalness: 0.75 }));
+    memBase.position.set(0, -0.058, 0.06);
+    membraneGroup.add(memBase);
+
+    // 两侧接头
+    for (let side of [-1, 1]) {
+        const fitGeo = new THREE.CylinderGeometry(0.010, 0.012, 0.035, 8);
+        const fit = new THREE.Mesh(fitGeo, mat(0x99aabb, { roughness: 0.10, metalness: 0.85 }));
+        fit.rotation.z = Math.PI / 2;
+        fit.position.set(side * 0.04, 0.045, 0.06);
+        membraneGroup.add(fit);
+    }
+
+    membraneGroup.position.set(0, -0.03, 0);
+    group.add(membraneGroup);
+
+    // ===== 过滤器间连接管 =====
+    const interTubeGeo = new THREE.CylinderGeometry(0.010, 0.010, 0.19, 8);
+    const interTube = new THREE.Mesh(interTubeGeo, mat(0xccd0d8, { roughness: 0.12, metalness: 0.85 }));
+    interTube.position.set(0, 0.065, 0.06);
+    group.add(interTube);
+
+    // ===== 压力调节阀（下部，带调节旋钮和压力表） =====
+    const regGroup = new THREE.Group();
+
+    // 阀体
+    const regBodyGeo = new THREE.CylinderGeometry(0.035, 0.04, 0.10, 12);
+    const regBody = new THREE.Mesh(regBodyGeo, mat(0x667788, { roughness: 0.15, metalness: 0.75 }));
+    regBody.position.set(0, 0, 0.06);
+    regGroup.add(regBody);
+
+    // 调节旋钮（顶部）
+    const knobGeo = new THREE.CylinderGeometry(0.03, 0.032, 0.025, 12);
+    const knob = new THREE.Mesh(knobGeo, mat(0x445566, { roughness: 0.12, metalness: 0.80 }));
+    knob.position.set(0, 0.065, 0.06);
+    regGroup.add(knob);
+
+    // 旋钮防滑纹
+    const gripGeo = new THREE.TorusGeometry(0.031, 0.005, 4, 12);
+    const grip = new THREE.Mesh(gripGeo, mat(0x334455, { roughness: 0.10, metalness: 0.70 }));
+    grip.position.set(0, 0.065, 0.06);
+    regGroup.add(grip);
+
+    // 压力表（圆形表盘）
+    const gaugeBodyGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.015, 16);
+    const gaugeBody = new THREE.Mesh(gaugeBodyGeo, mat(0x3a3a3a, { roughness: 0.15, metalness: 0.40 }));
+    gaugeBody.position.set(0.045, 0.02, 0.07);
+    regGroup.add(gaugeBody);
+
+    // 表盘面（白色）
+    const gaugeFaceGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.003, 16);
+    const gaugeFace = new THREE.Mesh(gaugeFaceGeo, mat(0xf0f0e8, { roughness: 0.05, metalness: 0.05 }));
+    gaugeFace.position.set(0.045, 0.02, 0.08);
+    regGroup.add(gaugeFace);
+
+    // 指针
+    const needleGeo = new THREE.BoxGeometry(0.002, 0.02, 0.002);
+    const needle = new THREE.Mesh(needleGeo, mat(0xcc3333, { roughness: 0.1, metalness: 0.5 }));
+    needle.position.set(0.045, 0.03, 0.082);
+    regGroup.add(needle);
+
+    // 进口/出口接头
+    for (let side of [-1, 1]) {
+        const fitGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.04, 8);
+        const fit = new THREE.Mesh(fitGeo, mat(0x99aabb, { roughness: 0.10, metalness: 0.85 }));
+        fit.rotation.z = Math.PI / 2;
+        fit.position.set(side * 0.045, -0.015, 0.06);
+        regGroup.add(fit);
+    }
+
+    regGroup.position.set(0, -0.25, 0);
+    group.add(regGroup);
+
+    // ===== 膜式过滤器 → 调节阀连接管 =====
+    const memToRegGeo = new THREE.CylinderGeometry(0.010, 0.010, 0.22, 8);
+    const memToReg = new THREE.Mesh(memToRegGeo, mat(0xccd0d8, { roughness: 0.12, metalness: 0.85 }));
+    memToReg.position.set(0, -0.14, 0.06);
+    group.add(memToReg);
+
+    // ===== 出口管（调节阀 → 十通阀方向，向右引出） =====
+    const outPipeGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.08, 8);
+    const outPipe = new THREE.Mesh(outPipeGeo, mat(0xccd0d8, { roughness: 0.12, metalness: 0.85 }));
+    outPipe.rotation.z = Math.PI / 2;
+    outPipe.position.set(0.06, -0.26, 0.06);
+    group.add(outPipe);
+
+    return group;
+}
+
+// -- 样气进样阀（电磁阀，控制样气进入十通阀的通断，节省样气） --
+function createSampleInletValve() {
+    const group = new THREE.Group();
+
+    // 阀体（矩形块，316SS）
+    const bodyGeo = new THREE.BoxGeometry(0.06, 0.04, 0.05);
+    const body = new THREE.Mesh(bodyGeo, mat(0x7a8a9a, { roughness: 0.15, metalness: 0.75 }));
+    body.castShadow = true;
+    group.add(body);
+
+    // 电磁线圈（顶部圆柱）
+    const coilGeo = new THREE.CylinderGeometry(0.022, 0.024, 0.05, 12);
+    const coil = new THREE.Mesh(coilGeo, mat(0x445566, { roughness: 0.2, metalness: 0.55 }));
+    coil.position.y = 0.045;
+    coil.castShadow = true;
+    group.add(coil);
+
+    // 线圈顶部盖
+    const coilCapGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.01, 12);
+    const coilCap = new THREE.Mesh(coilCapGeo, mat(0x556677, { roughness: 0.15, metalness: 0.6 }));
+    coilCap.position.y = 0.075;
+    group.add(coilCap);
+
+    // 电气接口（顶部小圆柱）
+    const elecGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.025, 8);
+    const elec = new THREE.Mesh(elecGeo, mat(0x334455, { roughness: 0.2, metalness: 0.5 }));
+    elec.position.y = 0.092;
+    group.add(elec);
+
+    // 进气口（左侧）
+    const inPortGeo = new THREE.CylinderGeometry(0.010, 0.012, 0.035, 8);
+    const inPort = new THREE.Mesh(inPortGeo, mat(0x99aabb, { roughness: 0.1, metalness: 0.85 }));
+    inPort.rotation.z = Math.PI / 2;
+    inPort.position.set(-0.04, 0, 0);
+    group.add(inPort);
+
+    // 出气口（右侧）
+    const outPortGeo = new THREE.CylinderGeometry(0.010, 0.012, 0.035, 8);
+    const outPort = new THREE.Mesh(outPortGeo, mat(0x99aabb, { roughness: 0.1, metalness: 0.85 }));
+    outPort.rotation.z = Math.PI / 2;
+    outPort.position.set(0.04, 0, 0);
+    group.add(outPort);
+
+    // 状态指示灯（LED小球，默认关闭-灰色）
+    const ledGeo = new THREE.SphereGeometry(0.008, 8, 8);
+    const ledMat = new THREE.MeshStandardMaterial({
+        color: 0x444444, roughness: 0.1, metalness: 0.1,
+        emissive: 0x222222, emissiveIntensity: 0.3,
+    });
+    const led = new THREE.Mesh(ledGeo, ledMat);
+    led.position.set(0, 0.035, 0.025);
+    led.name = 'inletValveLED';
+    group.add(led);
+
+    // 安装支架
+    const bracketGeo = new THREE.BoxGeometry(0.04, 0.02, 0.008);
+    const bracket = new THREE.Mesh(bracketGeo, mat(0x556677, { roughness: 0.25, metalness: 0.65 }));
+    bracket.position.set(0, -0.035, -0.025);
+    group.add(bracket);
+
+    return group;
+}
+
+// -- 十通采样阀（Siemens 膜片阀风格，顶面朝前 Z+，精密工业设计） --
+function createSampleValve() {
+    const group = new THREE.Group();
+    const ssMat = { roughness: 0.14, metalness: 0.82 };
+    const portR = 0.146; // 端口分布在半径 0.146 的圆周上（阀体外径≈0.16）
+
+    // ===== 气动执行器（后部 Z-，Siemens Model 50 双作用气动缸） =====
+    const actGroup = new THREE.Group();
+    // 执行器主体（气动缸）
+    const actBodyGeo = new THREE.CylinderGeometry(0.04, 0.045, 0.12, 16);
+    const actBody = new THREE.Mesh(actBodyGeo, mat(0x3a3d44, { roughness: 0.2, metalness: 0.5 }));
+    actBody.rotation.x = -Math.PI / 2;
+    actBody.position.z = -0.14;
+    actBody.castShadow = true;
+    actGroup.add(actBody);
+
+    // 驱动气接口（两个，顶部和底部）
+    for (let s = -1; s <= 1; s += 2) {
+        const actPortGeo = new THREE.CylinderGeometry(0.006, 0.008, 0.03, 8);
+        const actPort = new THREE.Mesh(actPortGeo, mat(0x8899aa, { roughness: 0.1, metalness: 0.8 }));
+        actPort.position.set(0.04, s * 0.045, -0.14);
+        actGroup.add(actPort);
+        const actNutGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.012, 6);
+        const actNut = new THREE.Mesh(actNutGeo, mat(0x99aabb, { roughness: 0.1, metalness: 0.85 }));
+        actNut.position.set(0.056, s * 0.045, -0.14);
+        actGroup.add(actNut);
+    }
+
+    // 执行器端盖（前）
+    const endCapGeo = new THREE.CylinderGeometry(0.045, 0.04, 0.018, 16);
+    const endCap = new THREE.Mesh(endCapGeo, mat(0x2a2d33, { roughness: 0.12, metalness: 0.55 }));
+    endCap.rotation.x = -Math.PI / 2;
+    endCap.position.z = -0.08;
+    actGroup.add(endCap);
+    group.add(actGroup);
+
+    // ===== 中间板/隔膜腔（316 SS 扁平圆盘夹层结构） =====
+    // 后隔膜板
+    const rearPlateGeo = new THREE.CylinderGeometry(0.078, 0.078, 0.01, 24);
+    const rearPlate = new THREE.Mesh(rearPlateGeo, mat(0x9aa0aa, ssMat));
+    rearPlate.rotation.x = -Math.PI / 2;
+    rearPlate.position.z = -0.04;
+    group.add(rearPlate);
+
+    // 中心板（10个径向槽，显示端口连接沟道）
+    const ctrPlate = new THREE.Group();
+    const ctrDiscGeo = new THREE.CylinderGeometry(0.076, 0.076, 0.014, 32);
+    const ctrDisc = new THREE.Mesh(ctrDiscGeo, mat(0xb0b6be, { roughness: 0.1, metalness: 0.85 }));
+    ctrDisc.rotation.x = -Math.PI / 2;
+    ctrDisc.position.z = -0.015;
+    ctrDisc.castShadow = true;
+    ctrPlate.add(ctrDisc);
+
+    // 径向刻线（10条，表示内部流道）
+    for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const lineGeo = new THREE.BoxGeometry(0.07, 0.003, 0.009);
+        const line = new THREE.Mesh(lineGeo, mat(0x999999, { roughness: 0.1, metalness: 0.9 }));
+        line.position.set(Math.cos(a) * 0.04, Math.sin(a) * 0.04, -0.014);
+        line.rotation.z = -a;
+        ctrPlate.add(line);
+    }
+    group.add(ctrPlate);
+
+    // 前隔膜板
+    const frontPlateGeo = new THREE.CylinderGeometry(0.078, 0.078, 0.01, 24);
+    const frontPlate = new THREE.Mesh(frontPlateGeo, mat(0x9aa0aa, ssMat));
+    frontPlate.rotation.x = -Math.PI / 2;
+    frontPlate.position.z = 0.008;
+    group.add(frontPlate);
+
+    // ===== 阀体外圈（10个精密接口，36°间隔） =====
+    const rotorGroup = new THREE.Group();
+    rotorGroup.name = 'valveRotor';
+
+    // 阀体外壳环
+    const ringGeo = new THREE.TorusGeometry(0.078, 0.012, 8, 32);
+    const ring = new THREE.Mesh(ringGeo, mat(0xa8b0b8, { roughness: 0.12, metalness: 0.82 }));
+    ring.position.z = 0.005;
+    ring.name = 'valveRing';
+    rotorGroup.add(ring);
+
+    // 10个端口（含 Swagelok 螺母和卡套）
+    for (let i = 0; i < 10; i++) {
+        const angle = (i / 10) * Math.PI * 2;
+
+        // 端口短管（从阀体向外辐射）
+        const portGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.06, 10);
+        const port = new THREE.Mesh(portGeo, mat(0xd0d5dc, { roughness: 0.1, metalness: 0.88 }));
+        port.rotation.z = Math.PI / 2;
+        port.rotation.y = -angle;
+        port.position.set(Math.cos(angle) * portR, Math.sin(angle) * portR, 0.005);
+        port.name = 'valvePort' + i;
+        rotorGroup.add(port);
+
+        // Swagelok 螺母（外六角）
+        const nutGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.018, 6);
+        const nut = new THREE.Mesh(nutGeo, mat(0x889099, { roughness: 0.1, metalness: 0.85 }));
+        nut.rotation.z = Math.PI / 2;
+        nut.rotation.y = -angle;
+        nut.position.set(Math.cos(angle) * (portR + 0.026), Math.sin(angle) * (portR + 0.026), 0.005);
+        rotorGroup.add(nut);
+
+        // 卡套（前锥形）
+        const ferruleGeo = new THREE.CylinderGeometry(0.013, 0.016, 0.01, 8);
+        const ferrule = new THREE.Mesh(ferruleGeo, mat(0x778899, { roughness: 0.08, metalness: 0.9 }));
+        ferrule.rotation.z = Math.PI / 2;
+        ferrule.rotation.y = -angle;
+        ferrule.position.set(Math.cos(angle) * (portR + 0.034), Math.sin(angle) * (portR + 0.034), 0.005);
+        rotorGroup.add(ferrule);
+    }
+
+    group.add(rotorGroup);
+
+    // ===== 安装支架（后下方） =====
+    const bracketGeo = new THREE.BoxGeometry(0.1, 0.05, 0.02);
+    const bracket = new THREE.Mesh(bracketGeo, mat(0x556677, { roughness: 0.25, metalness: 0.65 }));
+    bracket.position.set(0, -0.17, -0.10);
+    group.add(bracket);
+
+    return group;
+}
+
+// -- 定量环（Sample Loop，Siemens PGC5000 风格：精密螺旋 + 安装支架） --
+function createSampleLoop() {
+    const group = new THREE.Group();
+    const loopTurns = 3, loopRadius = 0.06, loopHeight = 0.14;
+
+    // ===== 安装背板 =====
+    const plateGeo = new THREE.BoxGeometry(0.18, loopHeight + 0.06, 0.015);
+    const plate = new THREE.Mesh(plateGeo, mat(0x667788, { roughness: 0.25, metalness: 0.6 }));
+    plate.position.z = -0.075;
+    group.add(plate);
+
+    // 背板加强筋
+    for (let yOff of [-0.06, 0.06]) {
+        const ribGeo = new THREE.BoxGeometry(0.18, 0.008, 0.025);
+        const rib = new THREE.Mesh(ribGeo, mat(0x556677, { roughness: 0.2, metalness: 0.7 }));
+        rib.position.set(0, yOff, -0.065);
+        group.add(rib);
+    }
+
+    // ===== 螺旋管体（高精度不锈钢） =====
+    const loopPoints = [];
+    const totalPts = loopTurns * 24;
+    for (let i = 0; i <= totalPts; i++) {
+        const t = i / totalPts;
+        const angle = t * Math.PI * 2 * loopTurns;
+        const x = Math.cos(angle) * loopRadius;
+        const y = -loopHeight / 2 + t * loopHeight;
+        const z = Math.sin(angle) * loopRadius;
+        loopPoints.push(new THREE.Vector3(x, y, z));
+    }
+    const loopCurve = new THREE.CatmullRomCurve3(loopPoints);
+    const loopGeo = new THREE.TubeGeometry(loopCurve, totalPts, 0.005, 10, false);
+    const loopMesh = new THREE.Mesh(loopGeo, mat(0xd4d8dc, { roughness: 0.15, metalness: 0.88 }));
+    loopMesh.castShadow = true;
+    group.add(loopMesh);
+
+    // ===== 入口接头组件（顶部） =====
+    const inFittingGroup = new THREE.Group();
+    // 接头螺母
+    const inNutGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.025, 6);
+    const inNut = new THREE.Mesh(inNutGeo, mat(0x889099, { roughness: 0.12, metalness: 0.82 }));
+    inNut.rotation.z = Math.PI / 2;
+    inNut.position.set(-loopRadius - 0.02, loopHeight / 2, 0);
+    inFittingGroup.add(inNut);
+    // 入口管（弯管近似：两段直管）
+    const inPipeGeo1 = new THREE.CylinderGeometry(0.014, 0.016, 0.06, 8);
+    const inPipe1 = new THREE.Mesh(inPipeGeo1, mat(0xccd0d8, { roughness: 0.12, metalness: 0.85 }));
+    inPipe1.rotation.z = Math.PI / 2;
+    inPipe1.position.set(-loopRadius - 0.045, loopHeight / 2, 0);
+    inFittingGroup.add(inPipe1);
+
+    const inPipeGeo2 = new THREE.CylinderGeometry(0.014, 0.014, 0.05, 8);
+    const inPipe2 = new THREE.Mesh(inPipeGeo2, mat(0xccd0d8, { roughness: 0.12, metalness: 0.85 }));
+    inPipe2.position.set(-loopRadius - 0.04, loopHeight / 2 + 0.035, 0);
+    inFittingGroup.add(inPipe2);
+    group.add(inFittingGroup);
+
+    // ===== 出口接头组件（底部） =====
+    const outFittingGroup = new THREE.Group();
+    const outNutGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.025, 6);
+    const outNut = new THREE.Mesh(outNutGeo, mat(0x889099, { roughness: 0.12, metalness: 0.82 }));
+    outNut.rotation.z = Math.PI / 2;
+    outNut.position.set(loopRadius + 0.02, -loopHeight / 2, 0);
+    outFittingGroup.add(outNut);
+
+    const outPipeGeo1 = new THREE.CylinderGeometry(0.014, 0.016, 0.06, 8);
+    const outPipe1 = new THREE.Mesh(outPipeGeo1, mat(0xccd0d8, { roughness: 0.12, metalness: 0.85 }));
+    outPipe1.rotation.z = Math.PI / 2;
+    outPipe1.position.set(loopRadius + 0.045, -loopHeight / 2, 0);
+    outFittingGroup.add(outPipe1);
+
+    const outPipeGeo2 = new THREE.CylinderGeometry(0.014, 0.014, 0.05, 8);
+    const outPipe2 = new THREE.Mesh(outPipeGeo2, mat(0xccd0d8, { roughness: 0.12, metalness: 0.85 }));
+    outPipe2.position.set(loopRadius + 0.04, -loopHeight / 2 - 0.035, 0);
+    outFittingGroup.add(outPipe2);
+    group.add(outFittingGroup);
+
+    // ===== 保护套管（半透明） =====
+    const sleeveGeo = new THREE.CylinderGeometry(loopRadius + 0.04, loopRadius + 0.04, loopHeight + 0.05, 16, 1, true);
+    const sleeveMat = new THREE.MeshPhysicalMaterial({
+        color: 0xccddee, roughness: 0.3, metalness: 0.1,
+        transparent: true, opacity: 0.10, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
+    sleeve.renderOrder = 1;
+    group.add(sleeve);
+
+    group.userData.loopEntrance = loopCurve.getPointAt(0);
+    group.userData.loopExit = loopCurve.getPointAt(1);
+    group.userData.loopCurve = loopCurve;
+    group.userData.loopHeight = loopHeight;
+    group.userData.loopRadius = loopRadius;
+    group.userData.loopTurns = loopTurns;
+
+    return group;
+}
+
+// -- 毛细色谱柱（Capillary Column，笼式支架 + 密绕螺旋管） --
+function createSpiralColumn() {
+    const group = new THREE.Group();
+    const { columnTurns, columnOuterRadius, columnInnerRadius, columnSamplePoints } = CONFIG;
+
+    // ===== 圆柱形笼式不锈钢支架 =====
+    const cageRadius = 0.10;
+    const cageHeight = 0.12;
+    const bracketGroup = new THREE.Group();
+
+    // 底板
+    const basePlateGeo = new THREE.BoxGeometry(cageRadius * 2 + 0.06, 0.008, cageRadius * 2 + 0.06);
+    const basePlate = new THREE.Mesh(basePlateGeo, mat(0x6a7a8a, { roughness: 0.3, metalness: 0.6 }));
+    basePlate.position.y = -cageHeight / 2 - 0.015;
+    bracketGroup.add(basePlate);
+
+    // 顶环
+    const topRingGeo = new THREE.TorusGeometry(cageRadius, 0.005, 6, 24);
+    const topRing = new THREE.Mesh(topRingGeo, mat(0x778899, { roughness: 0.2, metalness: 0.7 }));
+    topRing.position.y = cageHeight / 2;
+    bracketGroup.add(topRing);
+
+    // 中环
+    const midRingGeo = new THREE.TorusGeometry(cageRadius, 0.004, 6, 24);
+    const midRing = new THREE.Mesh(midRingGeo, mat(0x778899, { roughness: 0.2, metalness: 0.7 }));
+    midRing.position.y = 0;
+    bracketGroup.add(midRing);
+
+    // 底环
+    const bottomRingGeo = new THREE.TorusGeometry(cageRadius, 0.005, 6, 24);
+    const bottomRing = new THREE.Mesh(bottomRingGeo, mat(0x778899, { roughness: 0.2, metalness: 0.7 }));
+    bottomRing.position.y = -cageHeight / 2;
+    bracketGroup.add(bottomRing);
+
+    // 6根垂直笼杆
+    for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const barGeo = new THREE.CylinderGeometry(0.004, 0.004, cageHeight, 6);
+        const bar = new THREE.Mesh(barGeo, mat(0x667788, { roughness: 0.2, metalness: 0.70 }));
+        bar.position.set(Math.cos(a) * cageRadius, 0, Math.sin(a) * cageRadius);
+        bracketGroup.add(bar);
+    }
+
+    // 4根支撑柱（从底板到笼底）
+    for (let [sx, sz] of [[-cageRadius - 0.01, 0], [cageRadius + 0.01, 0], [0, -cageRadius - 0.01], [0, cageRadius + 0.01]]) {
+        const pillarGeo = new THREE.CylinderGeometry(0.012, 0.012, cageHeight + 0.03, 8);
+        const pillar = new THREE.Mesh(pillarGeo, mat(0x556677, { roughness: 0.2, metalness: 0.7 }));
+        pillar.position.set(sx, 0, sz);
+        bracketGroup.add(pillar);
+    }
+
+    group.add(bracketGroup);
+
+    // ===== 毛细管螺旋绕组（聚酰亚胺涂层熔融石英，棕金色） =====
+    const coilTurns = 50;
+    const coilRadius = cageRadius - 0.006;
+    const coilPts = coilTurns * 20;
+    const coilPoints = [];
+    for (let i = 0; i <= coilPts; i++) {
+        const t = i / coilPts;
+        const angle = t * Math.PI * 2 * coilTurns;
+        const h = -cageHeight / 2 + t * cageHeight;
+        coilPoints.push(new THREE.Vector3(Math.cos(angle) * coilRadius, h, Math.sin(angle) * coilRadius));
+    }
+    const coilCurve = new THREE.CatmullRomCurve3(coilPoints);
+    const coilGeo = new THREE.TubeGeometry(coilCurve, coilPts, 0.0035, 8, false);
+    const coilMesh = new THREE.Mesh(coilGeo, mat(0xc09050, { roughness: 0.20, metalness: 0.50, emissive: 0x221100, emissiveIntensity: 0.25 }));
+    coilMesh.castShadow = true;
+    group.add(coilMesh);
+
+    // ===== 入口/出口引出管（从不锈钢管过渡到毛细管） =====
+    // 入口管 — 从笼顶环外侧引入
+    const entryFitGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.06, 8);
+    const entryFit = new THREE.Mesh(entryFitGeo, mat(0x99aabb, { roughness: 0.12, metalness: 0.82 }));
+    entryFit.rotation.z = Math.PI / 2;
+    entryFit.position.set(cageRadius + 0.03, cageHeight / 2, 0);
+    group.add(entryFit);
+
+    // 出口管 — 从笼底环外侧引出
+    const exitFitGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.06, 8);
+    const exitFit = new THREE.Mesh(exitFitGeo, mat(0x99aabb, { roughness: 0.12, metalness: 0.82 }));
+    exitFit.rotation.z = Math.PI / 2;
+    exitFit.position.set(cageRadius + 0.03, -cageHeight / 2, 0);
+    group.add(exitFit);
+
+    // ===== 粒子动画用的隐藏路径（保留原有扁平螺旋逻辑） =====
+    function flatSpiralPoints(outerR, innerR, turns, zPlane, samplesPerTurn = 20) {
+        const points = [];
+        const total = turns * samplesPerTurn;
+        for (let i = 0; i <= total; i++) {
+            const t = i / total;
+            const r = outerR - t * (outerR - innerR);
+            const angle = t * Math.PI * 2 * turns;
+            points.push(new THREE.Vector3(Math.cos(angle) * r, zPlane, Math.sin(angle) * r));
+        }
+        return points;
+    }
+    const anaPoints = flatSpiralPoints(columnOuterRadius, columnInnerRadius, columnTurns, 0.02, columnSamplePoints);
+    const anaCurve = new THREE.CatmullRomCurve3(anaPoints);
+
+    group.userData.spiralCurve = anaCurve;
+    group.userData.columnEntrance = anaCurve.getPointAt(0).clone();
+    group.userData.columnExit = anaCurve.getPointAt(1).clone();
+
+    return group;
+}
+
+// -- 恒温柱箱（Isothermal Oven，底部 Zone 3 铺满，隔热箱体）--
+function createOven() {
+    const group = new THREE.Group();
+    const ow = 1.10, oh = 0.70, od = 0.65;
+
+    // 隔热外壳（半透明，可见内部色谱柱）
+    const ovenGeo = new THREE.BoxGeometry(ow, oh, od);
+    const ovenMat = new THREE.MeshPhysicalMaterial({
+        color: 0x8899aa, roughness: 0.2, metalness: 0.5,
+        transparent: true, opacity: 0.20, depthWrite: false,
+    });
+    const oven = new THREE.Mesh(ovenGeo, ovenMat);
+    oven.renderOrder = 1;
+    group.add(oven);
+
+    // 外壳线框
+    const edgeGeo = new THREE.EdgesGeometry(ovenGeo);
+    const edgeLine = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: 0x99aabb, transparent: true, opacity: 0.5 }));
+    group.add(edgeLine);
+
+    // 内腔（微弱暖色表示加热空间）
+    const innerGeo = new THREE.BoxGeometry(ow - 0.15, oh - 0.15, od - 0.15);
+    const innerMat = new THREE.MeshStandardMaterial({
+        color: 0x443322, roughness: 0.1, metalness: 0.3,
+        transparent: true, opacity: 0.06, depthWrite: false,
+        emissive: 0x221100, emissiveIntensity: 0.15,
+    });
+    const inner = new THREE.Mesh(innerGeo, innerMat);
+    inner.renderOrder = 2;
+    group.add(inner);
+
+    // 加热元件条（顶部和底部）
+    for (let yOff of [-oh / 2 + 0.05, oh / 2 - 0.05]) {
+        const heaterGeo = new THREE.BoxGeometry(ow - 0.20, 0.015, 0.02);
+        const heater = new THREE.Mesh(heaterGeo, mat(0xff4422, { roughness: 0.2, metalness: 0.8, emissive: 0x660000, emissiveIntensity: 0.6 }));
+        heater.position.set(0, yOff, od / 2 - 0.05);
+        group.add(heater);
+    }
+
+    // 热风扇标志（顶部圆盘）
+    const fanGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.02, 16);
+    const fan = new THREE.Mesh(fanGeo, mat(0x556677, { roughness: 0.2, metalness: 0.6 }));
+    fan.position.set(0, oh / 2 + 0.02, 0);
+    fan.rotation.x = Math.PI / 2;
+    group.add(fan);
+
+    return group;
+}
+
+// -- EPC 电子压力控制器模块（Siemens 风格：竖式模块 + 显示屏 + 接口） --
+function createEPCModule(labelColor = 0x4488bb) {
+    const group = new THREE.Group();
+    // 主体（竖式矩形）
+    const bodyGeo = new THREE.BoxGeometry(0.07, 0.14, 0.09);
+    const body = new THREE.Mesh(bodyGeo, mat(0x5a6b7c, { roughness: 0.18, metalness: 0.65 }));
+    body.castShadow = true;
+    group.add(body);
+
+    // 前面板（黑色）
+    const panelGeo = new THREE.BoxGeometry(0.058, 0.12, 0.004);
+    const panel = new THREE.Mesh(panelGeo, mat(0x1a1a2a, { roughness: 0.08, metalness: 0.25 }));
+    panel.position.z = 0.047;
+    group.add(panel);
+
+    // 小显示屏
+    const displayGeo = new THREE.BoxGeometry(0.035, 0.028, 0.003);
+    const display = new THREE.Mesh(displayGeo, mat(0x112233, { roughness: 0.05, metalness: 0.30, emissive: 0x001122, emissiveIntensity: 0.4 }));
+    display.position.set(0, 0.035, 0.05);
+    group.add(display);
+
+    // 状态 LED（3颗）
+    for (let j = 0; j < 3; j++) {
+        const ledColors = [0x00ff66, 0xffaa00, 0xff3333];
+        const ledGeo = new THREE.SphereGeometry(0.006, 6, 6);
+        const led = new THREE.Mesh(ledGeo, new THREE.MeshStandardMaterial({
+            color: ledColors[j], roughness: 0.1, emissive: ledColors[j], emissiveIntensity: 0.6
+        }));
+        led.position.set(-0.018 + j * 0.018, 0.058, 0.05);
+        group.add(led);
+    }
+
+    // 标签色条
+    const labelGeo = new THREE.BoxGeometry(0.058, 0.006, 0.005);
+    const label = new THREE.Mesh(labelGeo, mat(labelColor, { roughness: 0.1, metalness: 0.30, emissive: labelColor, emissiveIntensity: 0.35 }));
+    label.position.set(0, -0.06, 0.05);
+    group.add(label);
+
+    // 右侧进气口（从钢瓶来，水平插入，指向 local +y → 经旋转后指向 world +x）
+    const inletGeo = new THREE.CylinderGeometry(0.009, 0.011, 0.06, 8);
+    const inlet = new THREE.Mesh(inletGeo, mat(0x8899aa, { roughness: 0.10, metalness: 0.82 }));
+    inlet.position.set(0, 0.10, 0.02);
+    group.add(inlet);
+    // 进气口螺母
+    const iNutGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.015, 6);
+    const iNut = new THREE.Mesh(iNutGeo, mat(0x99aabb, { roughness: 0.12, metalness: 0.85 }));
+    iNut.position.set(0, 0.13, 0.02);
+    group.add(iNut);
+
+    // 左侧出气口（去往阀/FID，水平插入，指向 local -y → 经旋转后指向 world -x）
+    const outletGeo = new THREE.CylinderGeometry(0.009, 0.011, 0.06, 8);
+    const outlet = new THREE.Mesh(outletGeo, mat(0x667788, { roughness: 0.10, metalness: 0.82 }));
+    outlet.rotation.z = Math.PI;
+    outlet.position.set(0, -0.10, 0.02);
+    group.add(outlet);
+    // 出气口螺母
+    const oNutGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.015, 6);
+    const oNut = new THREE.Mesh(oNutGeo, mat(0x99aabb, { roughness: 0.12, metalness: 0.85 }));
+    oNut.position.set(0, -0.13, 0.02);
+    group.add(oNut);
+
+    return group;
+}
+
+// -- 压力调节器（Pneumatic Regulator） --
+function createRegulator() {
+    const group = new THREE.Group();
+    // 调压阀主体
+    const bodyGeo = new THREE.CylinderGeometry(0.03, 0.035, 0.08, 12);
+    const body = new THREE.Mesh(bodyGeo, mat(0x889999, { roughness: 0.15, metalness: 0.7 }));
+    group.add(body);
+    // 调节旋钮
+    const knobGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.02, 16);
+    const knob = new THREE.Mesh(knobGeo, mat(0x556677, { roughness: 0.2, metalness: 0.5 }));
+    knob.position.y = 0.05;
+    group.add(knob);
+    // 入口管
+    const inGeo = new THREE.CylinderGeometry(0.008, 0.01, 0.06, 8);
+    const inPipe = new THREE.Mesh(inGeo, mat(0x999999, { roughness: 0.2, metalness: 0.6 }));
+    inPipe.position.set(0, -0.08, 0);
+    group.add(inPipe);
+    return group;
+}
+
+// -- 压力表 --
+function createPressureGauge() {
+    const group = new THREE.Group();
+    // 表盘
+    const faceGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.01, 20);
+    const face = new THREE.Mesh(faceGeo, mat(0xdddddd, { roughness: 0.05, metalness: 0.3 }));
+    face.rotation.x = Math.PI / 2;
+    group.add(face);
+    // 表壳
+    const caseGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.025, 20);
+    const case_ = new THREE.Mesh(caseGeo, mat(0x556677, { roughness: 0.2, metalness: 0.6 }));
+    case_.rotation.x = Math.PI / 2;
+    case_.position.z = -0.01;
+    group.add(case_);
+    // 指针（简化为一根线）
+    const needleGeo = new THREE.BoxGeometry(0.025, 0.005, 0.003);
+    const needle = new THREE.Mesh(needleGeo, mat(0x000000, { roughness: 0.1, metalness: 0.1 }));
+    needle.position.z = 0.008;
+    group.add(needle);
+    return group;
+}
+
+// -- 电子机笼模块（SYSCON / PECM 等）--
+function createElectronicsModule(width, height, color = 0x556677) {
+    const group = new THREE.Group();
+    const bodyGeo = new THREE.BoxGeometry(width, height, 0.14);
+    const body = new THREE.Mesh(bodyGeo, mat(color, { roughness: 0.2, metalness: 0.55 }));
+    body.castShadow = true;
+    group.add(body);
+    // 前连接器面板
+    const panelGeo = new THREE.BoxGeometry(width - 0.02, height - 0.02, 0.005);
+    const panel = new THREE.Mesh(panelGeo, mat(0x334455, { roughness: 0.1, metalness: 0.4 }));
+    panel.position.z = 0.073;
+    group.add(panel);
+    // RJ45/DB9 连接器（简化为小方块）
+    for (let i = 0; i < 3; i++) {
+        const connGeo = new THREE.BoxGeometry(0.03, 0.025, 0.008);
+        const conn = new THREE.Mesh(connGeo, mat(0x888888, { roughness: 0.1, metalness: 0.8 }));
+        conn.position.set(-0.08 + i * 0.08, 0.02, 0.076);
+        group.add(conn);
+    }
+    return group;
+}
+
+// -- 检测器 (FID 氢火焰离子化检测器，Siemens Maxum II 风格) --
+function createDetector() {
+    const group = new THREE.Group();
+
+    // --- 安装底板 ---
+    const basePlateGeo = new THREE.BoxGeometry(0.24, 0.015, 0.22);
+    const basePlate = new THREE.Mesh(basePlateGeo, mat(0x5a6677, { roughness: 0.25, metalness: 0.65 }));
+    basePlate.position.y = -0.23;
+    basePlate.castShadow = true;
+    group.add(basePlate);
+
+    // --- 铝制散热基座（矩形加热块，带散热槽） ---
+    const blockW = 0.16, blockH = 0.22, blockD = 0.18;
+    const blockGeo = new THREE.BoxGeometry(blockW, blockH, blockD);
+    const block = new THREE.Mesh(blockGeo, mat(0x889999, { roughness: 0.2, metalness: 0.55 }));
+    block.position.y = -0.10;
+    block.castShadow = true;
+    group.add(block);
+
+    // 散热槽（水平环槽改为竖槽，更接近铝挤散热器外观）
+    for (let i = 0; i < 5; i++) {
+        const finGeo = new THREE.BoxGeometry(blockW + 0.005, 0.015, blockD - 0.03);
+        const fin = new THREE.Mesh(finGeo, mat(0x778888, { roughness: 0.15, metalness: 0.6 }));
+        fin.position.y = -0.20 + i * 0.05;
+        group.add(fin);
+    }
+
+    // --- 检测器池体（上部圆柱形检测器单元） ---
+    const cellBaseGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.04, 20);
+    const cellBase = new THREE.Mesh(cellBaseGeo, mat(0x667788, { roughness: 0.15, metalness: 0.7 }));
+    cellBase.position.y = 0.04;
+    group.add(cellBase);
+
+    // 检测池主体
+    const cellBodyGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.16, 20);
+    const cellBody = new THREE.Mesh(cellBodyGeo, mat(0x778899, { roughness: 0.15, metalness: 0.7 }));
+    cellBody.position.y = 0.13;
+    group.add(cellBody);
+
+    // 喷嘴（Jet，伸出顶部）
+    const jetGeo = new THREE.CylinderGeometry(0.012, 0.025, 0.08, 12);
+    const jet = new THREE.Mesh(jetGeo, mat(0xccddee, { roughness: 0.1, metalness: 0.9 }));
+    jet.position.y = 0.25;
+    jet.name = 'jetTip';
+    group.add(jet);
+
+    // 火焰口
+    const orificeGeo = new THREE.CylinderGeometry(0.006, 0.012, 0.015, 8);
+    const orifice = new THREE.Mesh(orificeGeo, mat(0x444444, { roughness: 0.05, metalness: 0.9 }));
+    orifice.position.y = 0.30;
+    group.add(orifice);
+
+    // --- 收集极组件（管状电极围绕喷嘴） ---
+    [-0.04, 0.04].forEach(xOff => {
+        const supportGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.14, 8);
+        const support = new THREE.Mesh(supportGeo, mat(0x99aabb, { roughness: 0.1, metalness: 0.8 }));
+        support.position.set(xOff, 0.24, 0);
+        group.add(support);
+    });
+
+    const collectorGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.08, 16, 1, true);
+    const collector = new THREE.Mesh(collectorGeo, mat(0xaabbcc, { roughness: 0.1, metalness: 0.85, side: THREE.DoubleSide }));
+    collector.position.y = 0.30;
+    collector.name = 'collector';
+    group.add(collector);
+
+    const collectorRingGeo = new THREE.TorusGeometry(0.04, 0.008, 8, 16);
+    const collectorRing = new THREE.Mesh(collectorRingGeo, mat(0xbccdd8, { roughness: 0.1, metalness: 0.9 }));
+    collectorRing.rotation.x = Math.PI / 2;
+    collectorRing.position.y = 0.34;
+    group.add(collectorRing);
+
+    // --- 点火器（从散热块侧面伸入） ---
+    const igniterGroup = new THREE.Group();
+    const igniterBodyGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.14, 8);
+    const igniterBody = new THREE.Mesh(igniterBodyGeo, mat(0x777777, { roughness: 0.2, metalness: 0.65 }));
+    igniterBody.rotation.z = Math.PI / 2;
+    igniterBody.position.set(0.04, 0.22, 0);
+    igniterGroup.add(igniterBody);
+
+    const coilGeo = new THREE.TorusGeometry(0.018, 0.004, 6, 10);
+    const coil = new THREE.Mesh(coilGeo, mat(0xcc8844, { roughness: 0.3, metalness: 0.4, emissive: 0x331100, emissiveIntensity: 0.5 }));
+    coil.position.set(0.02, 0.26, 0);
+    coil.rotation.y = Math.PI / 2;
+    igniterGroup.add(coil);
+    group.add(igniterGroup);
+
+    // --- 排气口（顶部小管） ---
+    const ventGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.1, 12);
+    const vent = new THREE.Mesh(ventGeo, mat(0x667788, { roughness: 0.2, metalness: 0.6 }));
+    vent.position.y = 0.41;
+    group.add(vent);
+
+    const ventCapGeo = new THREE.TorusGeometry(0.028, 0.008, 6, 12);
+    const ventCap = new THREE.Mesh(ventCapGeo, mat(0x778899, { roughness: 0.15, metalness: 0.7 }));
+    ventCap.rotation.x = Math.PI / 2;
+    ventCap.position.y = 0.47;
+    group.add(ventCap);
+
+    // --- 绝缘保温罩（可拆卸的半透明罩壳） ---
+    const coverGeo = new THREE.BoxGeometry(0.18, 0.16, 0.20);
+    const coverMat = new THREE.MeshPhysicalMaterial({
+        color: 0xddeeff, roughness: 0.2, metalness: 0.1,
+        transparent: true, opacity: 0.15, depthWrite: false,
+    });
+    const cover = new THREE.Mesh(coverGeo, coverMat);
+    cover.position.set(0, 0.26, 0);
+    cover.renderOrder = 1;
+    group.add(cover);
+
+    const coverEdgeGeo = new THREE.EdgesGeometry(coverGeo);
+    const coverEdge = new THREE.LineSegments(coverEdgeGeo, new THREE.LineBasicMaterial({ color: 0xaabbcc, transparent: true, opacity: 0.4 }));
+    coverEdge.position.copy(cover.position);
+    group.add(coverEdge);
+
+    // --- 气体入口管（底部侧面3根） ---
+    const gasOffsets = [0, 0.05, -0.05];
+    gasOffsets.forEach((off) => {
+        const inGeo = new THREE.CylinderGeometry(0.01, 0.012, 0.1, 8);
+        const inPipe = new THREE.Mesh(inGeo, mat(0x889999, { roughness: 0.15, metalness: 0.8 }));
+        inPipe.rotation.x = Math.PI / 2;
+        inPipe.position.set(0.08, -0.22, off);
+        group.add(inPipe);
+    });
+
+    // 色谱柱接头（底部中央）
+    const colConnGeo = new THREE.CylinderGeometry(0.014, 0.016, 0.08, 8);
+    const colConn = new THREE.Mesh(colConnGeo, mat(0xaa8866, { roughness: 0.2, metalness: 0.6 }));
+    colConn.position.y = -0.28;
+    group.add(colConn);
+
+    // --- 信号电缆（至 DPM，多段平滑路径） ---
+    const cablePts = [
+        new THREE.Vector3(0.00, 0.36, 0.10),
+        new THREE.Vector3(0.03, 0.44, 0.13),
+        new THREE.Vector3(-0.06, 0.53, 0.16),
+        new THREE.Vector3(-0.18, 0.60, 0.20),
+        new THREE.Vector3(-0.30, 0.67, 0.24),
+        new THREE.Vector3(-0.39, 0.72, 0.27),
+    ];
+    const cableCurve = new THREE.CatmullRomCurve3(cablePts);
+    const cableGeo = new THREE.TubeGeometry(cableCurve, 24, 0.006, 8, false);
+    const cable = new THREE.Mesh(cableGeo, mat(0x333333, { roughness: 0.5, metalness: 0.1 }));
+    cable.name = 'signalCable';
+    group.add(cable);
+
+    // --- 状态 LED ---
+    const ledGeo = new THREE.SphereGeometry(0.018, 8, 8);
+    const ledMat = new THREE.MeshStandardMaterial({
+        color: 0xff3300, roughness: 0.1, emissive: 0xff3300, emissiveIntensity: 1.2,
+    });
+    const led = new THREE.Mesh(ledGeo, ledMat);
+    led.position.set(0.07, -0.14, 0.10);
+    led.name = 'detectorLED';
+    group.add(led);
+
+    return group;
+}
+
+// -- 气嘴接头（Swagelok 风格）--
+function createGasConnector(color = 0x889999) {
+    const g = new THREE.Group();
+    // 接头本体（六角形棱柱近似）
+    const bodyGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.035, 6);
+    const body = new THREE.Mesh(bodyGeo, mat(color, { roughness: 0.15, metalness: 0.8 }));
+    g.add(body);
+    // 锁紧螺母（上部，略大）
+    const nutGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.020, 6);
+    const nut = new THREE.Mesh(nutGeo, mat(0x99aabb, { roughness: 0.12, metalness: 0.85 }));
+    nut.position.y = 0.027;
+    g.add(nut);
+    // 卡套环
+    const ferruleGeo = new THREE.TorusGeometry(0.024, 0.005, 4, 12);
+    const ferrule = new THREE.Mesh(ferruleGeo, mat(0xbbccdd, { roughness: 0.10, metalness: 0.9 }));
+    ferrule.rotation.x = Math.PI / 2;
+    ferrule.position.y = 0.018;
+    g.add(ferrule);
+    // 底部螺纹接口
+    const threadGeo = new THREE.CylinderGeometry(0.016, 0.018, 0.018, 8);
+    const thread = new THREE.Mesh(threadGeo, mat(0x778899, { roughness: 0.15, metalness: 0.75 }));
+    thread.position.y = -0.025;
+    g.add(thread);
+    return g;
+}
+
+function addGasConnector(pos, color = 0x889999, facing = 'up') {
+    const conn = createGasConnector(color);
+    conn.position.copy(pos);
+    if (facing === 'down') conn.rotation.x = Math.PI;
+    else if (facing === 'left') conn.rotation.z = Math.PI / 2;
+    else if (facing === 'right') conn.rotation.z = -Math.PI / 2;
+    internals.add(conn);
+}
+
+// -- 连接管路（含两端气嘴） --
+function createTubing(points, color = 0xaaaaaa, radius = 0.02, addConnectors = true) {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const tubeGeo = new THREE.TubeGeometry(curve, Math.max(points.length * 6, 16), radius, 8, false);
+    const tube = new THREE.Mesh(tubeGeo, mat(color, { roughness: 0.25, metalness: 0.6 }));
+    if (addConnectors && points.length >= 2) {
+        const group = new THREE.Group();
+        group.add(tube);
+        // 起点气嘴（朝外）
+        group.add(createGasConnectorAt(points[0], color));
+        // 终点气嘴
+        group.add(createGasConnectorAt(points[points.length - 1], color));
+        return group;
+    }
+    return tube;
+}
+
+function createGasConnectorAt(pos, color) {
+    const conn = createGasConnector(color);
+    conn.position.copy(pos);
+    return conn;
+}
+
+// -- 工艺管线 --
+function createProcessPipe(from, to, color = 0xccaa44) {
+    const mid = new THREE.Vector3().addVectors(from, to).multiplyScalar(0.5);
+    mid.y += Math.abs(to.x - from.x) * 0.15;
+    const curve = new THREE.QuadraticBezierCurve3(from.clone(), mid, to.clone());
+    const tubeGeo = new THREE.TubeGeometry(curve, 20, 0.035, 8, false);
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(tubeGeo, mat(color, { roughness: 0.3, metalness: 0.5 })));
+    // 两端气嘴（工艺管用更大号接头）
+    const pc = createGasConnector(color);
+    pc.position.copy(from); group.add(pc);
+    const pc2 = createGasConnector(color);
+    pc2.position.copy(to); group.add(pc2);
+    return group;
+}
+
+// ======================== 组装场景 ========================
+
+// 标注辅助函数
+function createLabel(text, className = '') {
+    const div = document.createElement('div');
+    div.className = 'label-3d ' + className;
+    div.textContent = text;
+    return new CSS2DObject(div);
+}
+function attachLabel(parent, text, offsetX = 0, offsetY = 0.35, offsetZ = 0, className = '') {
+    const label = createLabel(text, className);
+    label.position.set(offsetX, offsetY, offsetZ);
+    parent.add(label);
+    return label;
+}
+
+// 机柜
+const cabinet = createCabinet();
+attachLabel(cabinet, '防爆机柜 Ex d', 0, 1.15, 0.4, 'cabinet');
+scene.add(cabinet);
+
+// ======================== HMI 屏幕色谱图纹理 ========================
+const hmiChromaCanvas = document.createElement('canvas');
+hmiChromaCanvas.width = 640;
+hmiChromaCanvas.height = 440;
+const hmiChromaCtx = hmiChromaCanvas.getContext('2d');
+const hmiTexture = new THREE.CanvasTexture(hmiChromaCanvas);
+hmiTexture.minFilter = THREE.LinearFilter;
+hmiTexture.magFilter = THREE.LinearFilter;
+
+const hmiScreenMesh = cabinet.getObjectByName('hmiScreen');
+if (hmiScreenMesh) {
+    hmiScreenMesh.material.map = hmiTexture;
+    hmiScreenMesh.material.color.set(0xffffff);
+    hmiScreenMesh.material.emissive.set(0x224466);
+    hmiScreenMesh.material.emissiveIntensity = 0.35;
+    hmiScreenMesh.material.roughness = 0.15;
+    hmiScreenMesh.material.needsUpdate = true;
+}
+
+// 内部组件组
+const internals = new THREE.Group();
+
+// ================================================================
+// Zone 1: 电子部件箱 (Electronics Enclosure) — y: 0.45~1.00
+// 背板安装：SYSCON → PECM → SNE + I/O 竖向紧凑排列，互不穿模
+// ================================================================
+// SYSCON 系统控制器（最上方）
+const syscon = createElectronicsModule(0.30, 0.18, 0x556677);
+syscon.position.set(0, 0.82, -0.22);  // Y: 0.73~0.91
+attachLabel(syscon, 'SYSCON 系统控制器', 0, 0.14, 0);
+internals.add(syscon);
+
+// PECM 电源控制模块
+const pecm = createElectronicsModule(0.38, 0.11, 0x4a5a6a);
+pecm.position.set(0, 0.64, -0.22);  // Y: 0.585~0.695
+attachLabel(pecm, 'PECM 电源控制', 0, 0.10, 0);
+internals.add(pecm);
+
+// SNE 传感器近电子模块（左下）
+const sne = createElectronicsModule(0.16, 0.10, 0x5a6a7a);
+sne.position.set(-0.25, 0.52, -0.22);  // Y: 0.47~0.57
+attachLabel(sne, 'SNE', 0, 0.09, 0);
+internals.add(sne);
+
+// I/O 卡插槽（右下）
+const ioModule = createElectronicsModule(0.16, 0.10, 0x5a6a7a);
+ioModule.position.set(0.25, 0.52, -0.22);  // Y: 0.47~0.57
+attachLabel(ioModule, 'I/O 卡', 0, 0.09, 0);
+internals.add(ioModule);
+
+// DPM 检测器个性模块（前方安装，与背板模块 Z 向分离）
+const dpm = createElectronicsModule(0.20, 0.10, 0x4a5a7a);
+dpm.position.set(0, 0.72, 0.22);  // Y: 0.67~0.77，Z 前方
+attachLabel(dpm, 'DPM 检测器模块', 0, 0.10, 0);
+internals.add(dpm);
+
+// ================================================================
+// Zone 1: 电子腔 (EC Electronics) 右侧壁 — y: 0.45~1.0
+// ================================================================
+// 西门子 PGC5000 布局：EPC + 调节器 + 压力表置于 Zone1 右侧外部壁挂，水平方向
+const epcLabels = ['载气', 'H₂', 'Air'];
+const epcColors = [0x4488bb, 0xcc6666, 0x66cc66];
+const epcY = [0.85, 0.70, 0.55];  // Zone1 从上到下排列
+const rWallX = 0.65;  // 机柜右壁 x
+const rEpcX = 0.73;   // EPC x（壁外）
+
+epcY.forEach((y, i) => {
+    const epc = createEPCModule(epcColors[i]);
+    epc.position.set(rEpcX, y, 0.05);
+    epc.rotation.z = -Math.PI / 2;
+    attachLabel(epc, 'EPC ' + epcLabels[i], 0, 0, 0.10);
+    scene.add(epc);
+
+    const reg = createRegulator();
+    reg.position.set(rWallX + 0.03, y, 0.05);
+    scene.add(reg);
+
+    const gauge = createPressureGauge();
+    gauge.position.set(rEpcX, y + 0.11, 0.10);
+    scene.add(gauge);
+});
+
+// FID 检测器
+const detector = createDetector();
+detector.position.set(0.42, -0.05, -0.12);
+attachLabel(detector, '检测器 FID', 0, 0.38, 0);
+internals.add(detector);
+
+// FID 火焰模型（默认隐藏，点火后显示）
+const fidFlameGroup = new THREE.Group();
+fidFlameGroup.position.copy(detector.position);
+fidFlameGroup.position.y += 0.30;
+fidFlameGroup.visible = false;
+fidFlameGroup.name = 'fidFlame';
+const innerFlameGeo = new THREE.ConeGeometry(0.008, 0.06, 8, 4);
+const innerFlame = new THREE.Mesh(innerFlameGeo, new THREE.MeshBasicMaterial({ color: 0x4488ff }));
+innerFlame.position.y = 0.03;
+fidFlameGroup.add(innerFlame);
+const outerFlameGeo = new THREE.ConeGeometry(0.015, 0.10, 10, 4);
+const outerFlame = new THREE.Mesh(outerFlameGeo, new THREE.MeshBasicMaterial({ color: 0xff3300, transparent: true, opacity: 0.7 }));
+outerFlame.position.y = 0.05; outerFlame.name = 'outerFlame';
+fidFlameGroup.add(outerFlame);
+const flameGlowGeo = new THREE.SphereGeometry(0.012, 8, 8);
+fidFlameGroup.add(new THREE.Mesh(flameGlowGeo, new THREE.MeshBasicMaterial({ color: 0xffcc44, transparent: true, opacity: 0.6 })));
+scene.add(fidFlameGroup);
+
+// FID 状态 LED
+const fidStatusLedGeo = new THREE.SphereGeometry(0.012, 8, 8);
+const fidStatusLedMat = new THREE.MeshStandardMaterial({ color: 0x444444, roughness: 0.3, metalness: 0.2, emissive: 0x222222, emissiveIntensity: 0.3 });
+const fidStatusLed = new THREE.Mesh(fidStatusLedGeo, fidStatusLedMat);
+fidStatusLed.position.set(detector.position.x + 0.10, detector.position.y - 0.05, detector.position.z + 0.06);
+scene.add(fidStatusLed);
+const fidStatusLabel = attachLabel(fidStatusLed, 'FID: 未点火', 0, 0.04, 0);
+
+// 点火火花粒子池
+const sparkPool = [];
+const sparkGeo = new THREE.SphereGeometry(0.015, 6, 6);
+for (let i = 0; i < 30; i++) {
+    const sm = new THREE.MeshBasicMaterial({ color: 0xffcc00, transparent: true, opacity: 0 });
+    const mesh = new THREE.Mesh(sparkGeo, sm);
+    mesh.visible = false; scene.add(mesh);
+    sparkPool.push({ mesh, life: 0, vel: new THREE.Vector3(), origin: new THREE.Vector3(detector.position.x + 0.02, detector.position.y + 0.26, detector.position.z) });
+}
+
+// ================================================================
+// Zone 3: 恒温柱箱 (Isothermal Oven) — y: -0.80~-0.10，铺满底部
+// ================================================================
+// 柱温箱
+const oven = createOven();
+oven.position.set(0, -0.45, 0);
+attachLabel(oven, '恒温柱箱', 0, 0.48, 0);
+internals.add(oven);
+
+// 色谱柱 — 温箱内右侧，大空间展示
+const columnGroup = createSpiralColumn();
+columnGroup.position.set(0.20, -0.45, -0.05);
+attachLabel(columnGroup, '色谱柱', 0, 0.28, 0.26);
+internals.add(columnGroup);
+
+// 十通采样阀 — 温箱内后壁左角，顶面朝前
+const sampleValve = createSampleValve();
+sampleValve.position.set(-0.30, -0.45, -0.15);
+sampleValve.name = 'sampleValve';
+attachLabel(sampleValve, '十通采样阀', 0, 0.22, 0);
+internals.add(sampleValve);
+
+// 阀门切换高亮环
+const valveGlowGeo = new THREE.TorusGeometry(0.095, 0.018, 8, 32);
+const valveGlowMat = new THREE.MeshBasicMaterial({ color: 0xff8c00, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+const valveGlowRing = new THREE.Mesh(valveGlowGeo, valveGlowMat);
+valveGlowRing.position.copy(sampleValve.position);
+valveGlowRing.position.z += 0.01;
+valveGlowRing.renderOrder = 999;
+valveGlowRing.name = 'valveGlowRing';
+internals.add(valveGlowRing);
+
+// 样气进样阀 — 恒温箱左上角背板，控制样气通断
+const sampleInletValve = createSampleInletValve();
+sampleInletValve.position.set(-0.45, -0.25, -0.29);
+sampleInletValve.name = 'sampleInletValve';
+attachLabel(sampleInletValve, '样气进样阀', 0, 0.12, 0);
+internals.add(sampleInletValve);
+// 进样阀LED指示灯材质引用（用于状态切换）
+const inletValveLed = sampleInletValve.getObjectByName('inletValveLED');
+const inletValveLedMat = inletValveLed.material;
+
+// 定量环 — 温箱内左下角，远离阀和柱
+const sampleLoop = createSampleLoop();
+sampleLoop.position.set(-0.30, -0.55, 0.10);
+sampleLoop.name = 'sampleLoop';
+attachLabel(sampleLoop, '定量环', 0, 0.16, 0);
+internals.add(sampleLoop);
+
+// 阀口世界坐标辅助函数
+const VX = -0.30, VY = -0.45, VZ = -0.15, VR = 0.172;
+function vp(i) { const a = (i / 10) * Math.PI * 2; return new THREE.Vector3(Math.cos(a) * VR + VX, Math.sin(a) * VR + VY, VZ + 0.02); }
+
+// 十通阀端口号标识（1-10，放置在各端口外侧）
+const labelR = 0.23;
+for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const lbl = createLabel(String(i + 1), 'pipe');
+    lbl.position.set(
+        VX + Math.cos(a) * labelR,
+        VY + Math.sin(a) * labelR,
+        VZ + 0.02
+    );
+    lbl.name = 'valvePortLabel' + i;
+    internals.add(lbl);
+}
+
+// 定量环入口/出口世界坐标（loop 位置 -0.30,-0.55,0.10，螺旋 r=0.06, h=0.14）
+const loopEntranceW = new THREE.Vector3(-0.24, -0.62, 0.10);
+const loopExitW = new THREE.Vector3(-0.24, -0.48, 0.10);
+
+// 色谱柱入口/出口（column 位置 0.20,-0.45,-0.05，扁平螺旋 outerR=0.18, innerR=0.015）
+const colEntranceW = new THREE.Vector3(0.38, -0.43, -0.05);
+const colExitW = new THREE.Vector3(0.215, -0.43, -0.05);
+
+// 放空/回样管（从阀 Port6:180° 引出 → 沿背板走线 → 排出至机柜外）
+const ventTubeFromValve = createTubing([
+    vp(5),
+    new THREE.Vector3(-0.52, -0.42, -0.37),
+    new THREE.Vector3(-0.35, -0.35, -0.37),
+    new THREE.Vector3(0.00, -0.15, -0.37),
+    new THREE.Vector3(0.40, 0.05, -0.37),
+    new THREE.Vector3(0.65, 0.35, -0.30),
+    new THREE.Vector3(1.2, 0.4, -0.15),
+    new THREE.Vector3(1.8, -0.5, 0),
+], 0x777777, 0.010);
+internals.add(ventTubeFromValve);
+
+// 放空口标签
+const returnLabel = createLabel('回样/放空', 'pipe');
+returnLabel.position.set(2.0, -0.15, 0);
+scene.add(returnLabel);
+
+// === 定量环：Port1(0°) ↔ Port4(108°)（细管径毛细连接）===
+const valveToLoop = createTubing([
+    vp(0),
+    new THREE.Vector3(-0.22, -0.56, 0.02),
+    loopEntranceW,
+], 0xc0b8a8, 0.005);
+internals.add(valveToLoop);
+
+const loopToPort4 = createTubing([
+    loopExitW,
+    new THREE.Vector3(-0.28, -0.42, 0.05),
+    vp(3),
+], 0xc0b8a8, 0.005);
+internals.add(loopToPort4);
+
+// 阀 Port5(144°) → 色谱柱入口（载气+样气出口，细管径）
+const port5ToColumn = createTubing([
+    vp(4),
+    new THREE.Vector3(-0.46, -0.29, -0.08),
+    new THREE.Vector3(-0.30, -0.15, -0.08),
+    new THREE.Vector3(0.00, -0.20, -0.05),
+    new THREE.Vector3(0.25, -0.35, -0.05),
+    colEntranceW,
+], 0x4488bb, 0.005);
+internals.add(port5ToColumn);
+
+// === 外部跨接管（弧形走线，阀面外侧大半径，分层避免彼此交叉重叠）===
+const JR = 0.25;        // 跨接管弧半径
+const JZA = -0.09;      // 跨接管A Z偏移（Port2↔Port6）
+const JZB = -0.08;      // 跨接管B Z偏移（Port8↔Port10）
+const JZC = -0.11;      // 跨接管C Z偏移（Port7↔Port5，加深避免与A重叠）
+const PI = Math.PI;
+
+// 跨接管A：Port2(36°) → Port6(180°) — 采样时样气经此至放空
+const jumperA = createTubing([
+    vp(1),  // Port2 引出
+    new THREE.Vector3(Math.cos(36*PI/180)*JR+VX, Math.sin(36*PI/180)*JR+VY, JZA),
+    new THREE.Vector3(Math.cos(72*PI/180)*JR+VX, Math.sin(72*PI/180)*JR+VY, JZA),
+    new THREE.Vector3(Math.cos(108*PI/180)*JR+VX, Math.sin(108*PI/180)*JR+VY, JZA),
+    new THREE.Vector3(Math.cos(144*PI/180)*JR+VX, Math.sin(144*PI/180)*JR+VY, JZA),
+    new THREE.Vector3(Math.cos(180*PI/180)*JR+VX, Math.sin(180*PI/180)*JR+VY, JZA),
+    vp(5),  // 接入 Port6
+], 0x6699aa, 0.006);
+internals.add(jumperA);
+
+// 跨接管B：Port8(252°) → Port10(324°) — 实现载气流路切换
+const jumperB = createTubing([
+    vp(7),  // Port8 引出
+    new THREE.Vector3(Math.cos(252*PI/180)*JR+VX, Math.sin(252*PI/180)*JR+VY, JZB),
+    new THREE.Vector3(Math.cos(288*PI/180)*JR+VX, Math.sin(288*PI/180)*JR+VY, JZB),
+    new THREE.Vector3(Math.cos(324*PI/180)*JR+VX, Math.sin(324*PI/180)*JR+VY, JZB),
+    vp(9),  // 接入 Port10
+], 0x6699aa, 0.006);
+internals.add(jumperB);
+
+// 跨接管C：Port7(216°) → Port5(144°) — 待机/采样时载气旁路
+const jumperC = createTubing([
+    vp(6),  // Port7 引出
+    new THREE.Vector3(Math.cos(216*PI/180)*JR+VX, Math.sin(216*PI/180)*JR+VY, JZC),
+    new THREE.Vector3(Math.cos(180*PI/180)*JR+VX, Math.sin(180*PI/180)*JR+VY, JZC),
+    new THREE.Vector3(Math.cos(144*PI/180)*JR+VX, Math.sin(144*PI/180)*JR+VY, JZC),
+    vp(4),  // 接入 Port5
+], 0x6699aa, 0.006);
+internals.add(jumperC);
+
+// 跨接管标签
+const jLabel = createLabel('跨接管', 'pipe');
+jLabel.position.set(-0.50, -0.40, -0.08);
+scene.add(jLabel);
+
+scene.add(internals);
+
+// ---- 管路连接 ----
+// 样品预处理调节器出口 → 十通阀 Port3(108°)（沿背板走线，右侧→左侧） - 已移除，钢瓶直连阀
+
+
+// ---- EPC 电子压力控制 → 十通阀 ----
+// EPC 载气 出气口(0.60,0.85,0.07) → 穿壁 → 沿背板 → 阀 Port9(288°)
+const epcCarrierToValve = createTubing([
+    new THREE.Vector3(0.60, 0.85, 0.07),
+    new THREE.Vector3(0.62, 0.85, 0.02),
+    new THREE.Vector3(0.55, 0.60, -0.35),
+    new THREE.Vector3(0.35, 0.10, -0.37),
+    new THREE.Vector3(0.10, -0.30, -0.37),
+    new THREE.Vector3(-0.10, -0.50, -0.30),
+    new THREE.Vector3(-0.20, -0.58, -0.20),
+    vp(8),
+], 0x4488bb, 0.012);
+internals.add(epcCarrierToValve);
+
+// ---- 载气电磁阀（控制载气通断，采样时关闭防止干扰定量环填充） ----
+const solenoidValve = new THREE.Group();
+solenoidValve.name = 'solenoidValve';
+solenoidValve.position.set(0.56, 0.72, -0.03);
+{
+    // 阀体
+    const bodyGeo = new THREE.BoxGeometry(0.06, 0.04, 0.05);
+    const body = new THREE.Mesh(bodyGeo, mat(0x7a8a9a, { roughness: 0.15, metalness: 0.75 }));
+    body.castShadow = true;
+    solenoidValve.add(body);
+
+    // 电磁线圈（顶部圆柱）
+    const coilGeo = new THREE.CylinderGeometry(0.022, 0.024, 0.05, 12);
+    const coil = new THREE.Mesh(coilGeo, mat(0x445566, { roughness: 0.2, metalness: 0.55 }));
+    coil.position.y = 0.045;
+    coil.castShadow = true;
+    solenoidValve.add(coil);
+
+    // 进气管（左）
+    const inPipeGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.04, 8);
+    const inPipe = new THREE.Mesh(inPipeGeo, mat(0x4488bb, { roughness: 0.12, metalness: 0.8 }));
+    inPipe.rotation.z = Math.PI / 2;
+    inPipe.position.set(-0.05, 0, 0);
+    solenoidValve.add(inPipe);
+
+    // 出气管（右）
+    const outPipeGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.04, 8);
+    const outPipe = new THREE.Mesh(outPipeGeo, mat(0x4488bb, { roughness: 0.12, metalness: 0.8 }));
+    outPipe.rotation.z = Math.PI / 2;
+    outPipe.position.set(0.05, 0, 0);
+    solenoidValve.add(outPipe);
+
+    // LED 指示灯（绿色=导通，关闭=灭）
+    const ledGeo = new THREE.SphereGeometry(0.008, 8, 6);
+    const ledMat = new THREE.MeshStandardMaterial({ color: 0x444444, roughness: 0.3, metalness: 0.2, emissive: 0x222222, emissiveIntensity: 0.3 });
+    const led = new THREE.Mesh(ledGeo, ledMat);
+    led.position.set(0, 0.082, 0);
+    solenoidValve.add(led);
+    solenoidValve.userData.ledMat = ledMat;
+}
+internals.add(solenoidValve);
+attachLabel(solenoidValve, '载气电磁阀', 0, 0.07, 0);
+
+// 色谱柱出口 → 检测器 FID（色谱柱流出物接头，精确对准）
+const colToDet = createTubing([
+    colExitW,
+    new THREE.Vector3(0.28, -0.40, -0.08),
+    new THREE.Vector3(0.35, -0.37, -0.10),
+    new THREE.Vector3(0.42, -0.33, -0.12),
+], 0xaa8866, 0.005);
+internals.add(colToDet);
+
+// ---- FID 检测器气路连接（H₂ / Air 从 EPC 模块引出，沿背板下至 FID） ----
+// FID H₂ 供气管：EPC H₂ 出气口(0.60,0.70,0.07) → 沿背板下行 → FID H₂ 入口
+const fidH2Supply = createTubing([
+    new THREE.Vector3(0.60, 0.70, 0.07),
+    new THREE.Vector3(0.62, 0.70, 0.02),
+    new THREE.Vector3(0.52, 0.70, -0.35),
+    new THREE.Vector3(0.46, 0.30, -0.35),
+    new THREE.Vector3(0.44, 0.00, -0.35),
+    new THREE.Vector3(0.46, -0.15, -0.30),
+    new THREE.Vector3(0.50, -0.27, -0.12),
+], 0xcc6666, 0.010);
+internals.add(fidH2Supply);
+
+// FID Air 供气管：EPC Air 出气口(0.60,0.55,0.07) → 沿背板下行 → FID Air 入口
+const fidAirSupply = createTubing([
+    new THREE.Vector3(0.60, 0.55, 0.07),
+    new THREE.Vector3(0.62, 0.55, 0.02),
+    new THREE.Vector3(0.48, 0.55, -0.35),
+    new THREE.Vector3(0.42, 0.15, -0.35),
+    new THREE.Vector3(0.44, -0.10, -0.35),
+    new THREE.Vector3(0.48, -0.20, -0.25),
+    new THREE.Vector3(0.50, -0.27, -0.07),
+], 0x66cc66, 0.010);
+internals.add(fidAirSupply);
+
+// FID 排气管：FID 顶部排气口 → 向上至机柜顶排气孔
+const fidExhaust = createTubing([
+    new THREE.Vector3(0.42, 0.36, -0.12),
+    new THREE.Vector3(0.42, 0.44, -0.12),
+    new THREE.Vector3(0.38, 0.65, -0.08),
+    new THREE.Vector3(0.28, 0.88, 0.00),
+    new THREE.Vector3(0.20, 0.95, 0.02),
+], 0x778899, 0.013);
+internals.add(fidExhaust);
+
+// ---- FID 管接头装饰（细化气路连接口） ----
+function addFerrule(x, y, z, color) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.016, 0.025, 10),
+        mat(color, { roughness: 0.15, metalness: 0.75 })
+    );
+    g.add(body);
+    const nut = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.014, 0.014, 6),
+        mat(0x889999, { roughness: 0.12, metalness: 0.8 })
+    );
+    nut.position.y = 0.018;
+    g.add(nut);
+    g.position.set(x, y, z);
+    internals.add(g);
+}
+addFerrule(0.50, -0.27, -0.12, 0xcc6666);  // H₂ 接头
+addFerrule(0.50, -0.27, -0.07, 0x66cc66);   // Air 接头
+addFerrule(0.42, -0.33, -0.12, 0xaa8866);   // 色谱柱接头
+addFerrule(0.42, 0.36, -0.12, 0x778899);     // 排气接头
+
+// === 外部设备 ===
+// 三路气瓶 — 机柜右侧外部，分别供 EPC 载气/Air/H₂
+const cylZ = [0.22, -0.05, -0.32];        // 前→后：载气 / Air / H₂
+const cylColors = [0x4488bb, 0x44aa44, 0xcc4444]; // 蓝/绿/红
+const cylLabels = ['载气 N₂', 'Air 钢瓶', 'H₂ 钢瓶'];
+const cylEpcConn = [
+    new THREE.Vector3(0.86, 0.85, 0.07),   // EPC 载气 右侧进气口（旋转后 world +x）
+    new THREE.Vector3(0.86, 0.55, 0.07),   // EPC Air 右侧进气口
+    new THREE.Vector3(0.86, 0.70, 0.07),   // EPC H₂  右侧进气口
+];
+
+for (let i = 0; i < 3; i++) {
+    const cyl = createGasCylinder(cylColors[i]);
+    cyl.position.set(1.15, -1.20, cylZ[i]);
+    attachLabel(cyl, cylLabels[i], 0, 0.80, 0);
+    scene.add(cyl);
+
+    // 钢瓶阀顶 → EPC 模块入口（右侧进气口）
+    if (i === 2) {
+        // H₂ 钢瓶 (z=-0.32)：需要更多中间点平滑过渡 z → EPC H₂ 进气口(0.86,0.70,0.07)
+        const h2ToEpc = createTubing([
+            new THREE.Vector3(1.15, -0.59, -0.32),
+            new THREE.Vector3(0.98, -0.25, -0.28),
+            new THREE.Vector3(0.90, 0.00, -0.16),
+            new THREE.Vector3(0.87, 0.25, -0.04),
+            new THREE.Vector3(0.85, 0.48, 0.03),
+            cylEpcConn[2],  // (0.86, 0.70, 0.07)
+        ], 0xcc6666, 0.014);
+        internals.add(h2ToEpc);
+    } else {
+        const cylToEpc = createTubing([
+            new THREE.Vector3(1.15, -0.59, cylZ[i]),
+            new THREE.Vector3(0.95, -0.15, cylZ[i] * 0.8),
+            new THREE.Vector3(0.88, 0.30, cylZ[i] * 0.4),
+            new THREE.Vector3(0.85, 0.55, 0.03),
+            cylEpcConn[i],
+        ], cylColors[i], 0.014);
+        internals.add(cylToEpc);
+    }
+}
+
+// === 样气钢瓶 — 机柜右侧（最前方，z=0.50） ===
+const sampleCyl = createGasCylinder(0xddaa44);
+sampleCyl.position.set(1.15, -1.20, 0.50);
+attachLabel(sampleCyl, '样气钢瓶', 0, 0.80, 0);
+scene.add(sampleCyl);
+
+// 样气钢瓶 → 样气进样阀（贴背板走线，绕过FID检测器区域）
+const cylToInletValve = createTubing([
+    new THREE.Vector3(1.15, -0.59, 0.50),
+    new THREE.Vector3(0.65, -0.40, -0.35),   // 进入背板区域
+    new THREE.Vector3(0.00, -0.30, -0.37),   // 沿背板中段
+    new THREE.Vector3(-0.30, -0.25, -0.37),  // 沿背板左侧
+    new THREE.Vector3(-0.49, -0.25, -0.29),  // 进样阀入口
+], 0xddaa44, 0.012);
+scene.add(cylToInletValve);
+
+// 样气进样阀 → 十通阀 Port3(72°)
+const inletValveToPort3 = createTubing([
+    new THREE.Vector3(-0.41, -0.25, -0.29),  // 进样阀出口
+    new THREE.Vector3(-0.30, -0.30, -0.30),
+    vp(2),
+], 0xddaa44, 0.012);
+scene.add(inletValveToPort3);
+
+// ---- 进样口加热光 ----
+const injectGlow = new THREE.PointLight(0xff6600, 0, 4);
+injectGlow.position.copy(sampleValve.position);
+injectGlow.name = 'injectGlow';
+scene.add(injectGlow);
+
+// ---- 检测器状态光 ----
+const detectorGlow = new THREE.PointLight(0xff3300, 0, 4);
+detectorGlow.position.copy(detector.position);
+detectorGlow.position.y += 0.15;
+detectorGlow.name = 'detectorGlow';
+scene.add(detectorGlow);
+
+// ======================== 粒子系统 ========================
+const particlePool = [];
+const particleGeo = new THREE.SphereGeometry(0.024, 8, 8);
+const particleMats = CONFIG.componentColors.map(c =>
+    new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.1, emissive: c, emissiveIntensity: 0.45 })
+);
+// 混合样品气材质（进入色谱柱前，所有组分显示为未分离的混合气颜色）
+const mixedSampleMat = new THREE.MeshStandardMaterial({
+    color: 0xddbb88, roughness: 0.3, metalness: 0.1,
+    emissive: 0x886644, emissiveIntensity: 0.35,
+});
+
+for (let i = 0; i < CONFIG.particleCount; i++) {
+    const mesh = new THREE.Mesh(particleGeo, mixedSampleMat);
+    mesh.visible = false;
+    scene.add(mesh);
+    particlePool.push({ mesh, compIndex: i % 4, active: false, segment: 0, progress: 0, speed: 0, delay: 0, isCarrier: false });
+}
+
+// ---- 载气粒子（浅蓝色，持续循环表示载气流） ----
+const carrierCount = 80;
+const carrierGeo = new THREE.SphereGeometry(0.020, 8, 8);
+const carrierMat = new THREE.MeshStandardMaterial({
+    color: 0x88ccff, roughness: 0.2, metalness: 0.05,
+    emissive: 0x4488cc, emissiveIntensity: 0.6,
+});
+for (let i = 0; i < carrierCount; i++) {
+    const mesh = new THREE.Mesh(carrierGeo, carrierMat);
+    mesh.visible = false;
+    scene.add(mesh);
+    // 载气粒子散布在色谱柱全程（segment 2），同时随机分配起始段以便进样时覆盖阀区
+    const startSeg = i < carrierCount * 0.6 ? 2 : 5;
+    particlePool.push({
+        mesh, compIndex: 0,
+        active: false, segment: startSeg,
+        progress: Math.random(),
+        speed: 0, delay: 0, isCarrier: true,
+    });
+}
+
+// ---- EPC 气路路径曲线（用于流动粒子） ----
+const epcPaths = [
+    { name: 'Carrier', curve: new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.60, 0.85, 0.07),
+        new THREE.Vector3(0.62, 0.85, 0.02),
+        new THREE.Vector3(0.55, 0.60, -0.35),
+        new THREE.Vector3(0.35, 0.10, -0.37),
+        new THREE.Vector3(0.10, -0.30, -0.37),
+        new THREE.Vector3(-0.10, -0.50, -0.30),
+        new THREE.Vector3(-0.20, -0.58, -0.20),
+        vp(8),
+    ]), color: 0x4488bb, count: 30 },
+    { name: 'FID_H2', curve: new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.60, 0.70, 0.07),
+        new THREE.Vector3(0.62, 0.70, 0.02),
+        new THREE.Vector3(0.52, 0.70, -0.35),
+        new THREE.Vector3(0.46, 0.30, -0.35),
+        new THREE.Vector3(0.44, 0.00, -0.35),
+        new THREE.Vector3(0.46, -0.15, -0.30),
+        new THREE.Vector3(0.50, -0.27, -0.12),
+    ]), color: 0xcc6666, count: 20 },
+    { name: 'FID_Air', curve: new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.60, 0.55, 0.07),
+        new THREE.Vector3(0.62, 0.55, 0.02),
+        new THREE.Vector3(0.48, 0.55, -0.35),
+        new THREE.Vector3(0.42, 0.15, -0.35),
+        new THREE.Vector3(0.44, -0.10, -0.35),
+        new THREE.Vector3(0.48, -0.20, -0.25),
+        new THREE.Vector3(0.50, -0.27, -0.07),
+    ]), color: 0x66cc66, count: 20 },
+    { name: 'Cyl-Carrier', curve: new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.15, -0.59, 0.22),
+        new THREE.Vector3(0.95, -0.15, 0.17),
+        new THREE.Vector3(0.88, 0.30, 0.08),
+        new THREE.Vector3(0.85, 0.55, 0.03),
+        new THREE.Vector3(0.86, 0.85, 0.07),
+    ]), color: 0x4488bb, count: 15 },
+    { name: 'Cyl-H2', curve: new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.15, -0.59, -0.29),
+        new THREE.Vector3(0.98, -0.25, -0.28),
+        new THREE.Vector3(0.90, 0.00, -0.16),
+        new THREE.Vector3(0.87, 0.25, -0.04),
+        new THREE.Vector3(0.85, 0.48, 0.03),
+        new THREE.Vector3(0.86, 0.70, 0.07),
+    ]), color: 0xcc6666, count: 15 },
+    { name: 'Cyl-Air', curve: new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.15, -0.59, -0.05),
+        new THREE.Vector3(0.95, -0.15, -0.04),
+        new THREE.Vector3(0.88, 0.30, -0.02),
+        new THREE.Vector3(0.85, 0.55, 0.03),
+        new THREE.Vector3(0.86, 0.55, 0.07),
+    ]), color: 0x66cc66, count: 15 },
+    { name: 'Cyl-Sample', curve: new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.15, -0.59, 0.50),
+        new THREE.Vector3(0.65, -0.40, -0.35),
+        new THREE.Vector3(0.00, -0.30, -0.37),
+        new THREE.Vector3(-0.30, -0.25, -0.37),
+        new THREE.Vector3(-0.49, -0.25, -0.29),
+        new THREE.Vector3(-0.41, -0.25, -0.29),
+        new THREE.Vector3(-0.30, -0.30, -0.30),
+        vp(2),
+    ]), color: 0xddaa44, count: 18 },
+    { name: 'Col-to-FID', curve: new THREE.CatmullRomCurve3([
+        colExitW.clone(),
+        new THREE.Vector3(0.28, -0.40, -0.08),
+        new THREE.Vector3(0.35, -0.37, -0.10),
+        new THREE.Vector3(0.42, -0.33, -0.12),
+    ]), color: 0xaa8866, count: 10 },
+    // Port5→Port6→放空（阀 OFF 态时载气通过 5↔6→跨接管A→放空）
+    { name: 'V5-6-Vent', curve: new THREE.CatmullRomCurve3([
+        vp(4),  // Port5
+        vp(5),  // Port6 (5↔6 阀内导通)
+        new THREE.Vector3(-0.52, -0.42, -0.37),
+        new THREE.Vector3(-0.35, -0.35, -0.37),
+        new THREE.Vector3(0.00, -0.15, -0.37),
+        new THREE.Vector3(0.40, 0.05, -0.37),
+        new THREE.Vector3(0.65, 0.35, -0.30),
+        new THREE.Vector3(1.2, 0.4, -0.15),
+    ]), color: 0x6699aa, count: 12 },
+];
+
+// ---- EPC 气路流动粒子（EPC 默认常开，所有气路持续流动） ----
+const epcFlowPool = [];
+const epcFlowGeo = new THREE.SphereGeometry(0.018, 8, 8);
+epcPaths.forEach(ep => {
+    for (let i = 0; i < ep.count; i++) {
+        const mat = new THREE.MeshStandardMaterial({
+            color: ep.color, roughness: 0.2, metalness: 0.05,
+            emissive: ep.color, emissiveIntensity: 0.65,
+        });
+        const mesh = new THREE.Mesh(epcFlowGeo, mat);
+        mesh.visible = true;
+        scene.add(mesh);
+        epcFlowPool.push({
+            mesh, curve: ep.curve, name: ep.name,
+            active: true, progress: (i / ep.count),
+            speed: 0.25 + Math.random() * 0.15,
+        });
+    }
+});
+
+// ======================== 路径系统 ========================
+// 采样路径-前半段（段0）：样气钢瓶 → 进样阀 → Port3→Port4(阀内导通) → 定量环出口(反向进入)
+const samplingPathPoints = [
+    new THREE.Vector3(1.15, -0.59, 0.50),
+    new THREE.Vector3(0.65, -0.40, -0.35),   // 进入背板
+    new THREE.Vector3(0.00, -0.30, -0.37),   // 沿背板中段
+    new THREE.Vector3(-0.30, -0.25, -0.37),  // 沿背板左侧
+    new THREE.Vector3(-0.49, -0.25, -0.29),  // 进样阀入口
+    new THREE.Vector3(-0.41, -0.25, -0.29),  // 进样阀出口
+    new THREE.Vector3(-0.30, -0.30, -0.30),
+    vp(2),  // Port3 ← 样气入口
+    vp(3),  // Port4 → (OFF:3↔4 阀内导通)
+    loopExitW,  // 进入定量环（从出口端反向填充）
+];
+const curveSampling = new THREE.CatmullRomCurve3(samplingPathPoints);
+
+// 定量环螺旋路径（段_LP）— 精确螺旋参数方程，不做CatmullRom近似
+const curveLoop = sampleLoop.userData.loopCurve;
+const loopOffset = sampleLoop.position.clone();
+const loopRadius = sampleLoop.userData.loopRadius;
+const loopHeight = sampleLoop.userData.loopHeight;
+const loopTurns = sampleLoop.userData.loopTurns;
+
+// 采样路径-后半段（段4）：定量环入口 → Port1→Port2(阀内导通) → 跨接管A → Port6 → 放空
+const samplingVentPoints = [
+    loopEntranceW,
+    vp(0),  // Port1 → (OFF:1↔2 阀内导通)
+    vp(1),  // Port2 → 跨接管A
+    new THREE.Vector3(Math.cos(72 * PI / 180) * JR + VX, Math.sin(72 * PI / 180) * JR + VY, JZA),
+    new THREE.Vector3(Math.cos(108 * PI / 180) * JR + VX, Math.sin(108 * PI / 180) * JR + VY, JZA),
+    new THREE.Vector3(Math.cos(144 * PI / 180) * JR + VX, Math.sin(144 * PI / 180) * JR + VY, JZA),
+    new THREE.Vector3(Math.cos(180 * PI / 180) * JR + VX, Math.sin(180 * PI / 180) * JR + VY, JZA),
+    vp(5),  // Port6 → 放空
+    new THREE.Vector3(-0.52, -0.42, -0.37),
+    new THREE.Vector3(-0.35, -0.35, -0.37),
+    new THREE.Vector3(0.00, -0.15, -0.37),
+    new THREE.Vector3(0.40, 0.05, -0.37),
+    new THREE.Vector3(1.2, 0.15, 0),
+    new THREE.Vector3(1.8, -0.5, 0),
+];
+const curveSamplingVent = new THREE.CatmullRomCurve3(samplingVentPoints);
+
+// 载气进样预段路径（段5）：EPC载气出口 → Port9→Port8(阀内8↔9) → 跨接管B → Port10→Port1(阀内10↔1) → 定量环入口
+const carrierInjPoints = [
+    new THREE.Vector3(0.60, 0.85, 0.07),  // EPC 载气出口
+    new THREE.Vector3(0.62, 0.85, 0.02),
+    new THREE.Vector3(0.55, 0.60, -0.35),
+    new THREE.Vector3(0.35, 0.10, -0.37),
+    new THREE.Vector3(0.10, -0.30, -0.37),
+    new THREE.Vector3(-0.10, -0.50, -0.30),
+    new THREE.Vector3(-0.20, -0.58, -0.20),
+    vp(8),   // Port9 → (阀内8↔9导通) → Port8
+    vp(7),   // Port8 → 跨接管B
+    new THREE.Vector3(Math.cos(288 * Math.PI/180) * VR + VX, Math.sin(288 * Math.PI/180) * VR + VY, VZ + 0.02),
+    vp(9),   // Port10 → (阀内10↔1导通) → Port1
+    vp(0),   // Port1 → 阀-定量环连接管
+    loopEntranceW,  // 进入定量环入口
+];
+const curveCarrierInj = new THREE.CatmullRomCurve3(carrierInjPoints);
+
+// ===== 待机吹扫路径（阀 ON/INJECT 位）=====
+// 工业在线色谱待机时阀处于 INJECT(ON) 位，载气持续吹扫定量环和色谱柱
+// ON 位导通：1↔10, 2↔3, 4↔5, 8↔9
+// 流路：EPC→Port9→(8↔9)→Port8→[B]→Port10→(1↔10)→Port1→定量环→Port4→(4↔5)→Port5→色谱柱
+// 定量环段插入 60 个精确螺旋插值点，粒子严格沿3圈螺旋管流动
+const carrierStandbyPoints = [
+    new THREE.Vector3(0.60, 0.85, 0.07),  // EPC 载气出口
+    new THREE.Vector3(0.62, 0.85, 0.02),
+    new THREE.Vector3(0.55, 0.60, -0.35),
+    new THREE.Vector3(0.35, 0.10, -0.37),
+    new THREE.Vector3(0.10, -0.30, -0.37),
+    new THREE.Vector3(-0.10, -0.50, -0.30),
+    new THREE.Vector3(-0.20, -0.58, -0.20),
+    vp(8),   // Port9 ← 载气入口
+    vp(7),   // Port8 (8↔9 阀内 ON 位导通)
+    // 跨接管B：Port8(252°) → Port10(324°)
+    new THREE.Vector3(Math.cos(288*PI/180)*JR+VX, Math.sin(288*PI/180)*JR+VY, JZB),
+    new THREE.Vector3(Math.cos(324*PI/180)*JR+VX, Math.sin(324*PI/180)*JR+VY, JZB),
+    vp(9),   // Port10 (跨接管B出口)
+    vp(0),   // Port1 (1↔10 阀内 ON 位导通) → 定量环入口
+    loopEntranceW,   // 定量环入口 (底部)
+    // 以下为 3 圈精确螺旋插值点（60点），替代 loopEntrance→loopExit 的直线
+    ...Array.from({ length: 61 }, (_, i) => {
+        const t = i / 60;
+        const angle = t * Math.PI * 2 * loopTurns;
+        return new THREE.Vector3(
+            Math.cos(angle) * loopRadius,
+            -loopHeight / 2 + t * loopHeight,
+            Math.sin(angle) * loopRadius
+        ).add(loopOffset);
+    }),
+    // loopExitW 已在螺旋终点自动包含（t=1, angle=6π），此处不再重复
+    vp(3),   // Port4 (定量环出口，顶部)
+    vp(4),   // Port5 (4↔5 阀内 ON 位导通) → 色谱柱
+    new THREE.Vector3(-0.46, -0.29, -0.08),
+    new THREE.Vector3(-0.30, -0.15, -0.08),
+    new THREE.Vector3(0.00, -0.20, -0.05),
+    new THREE.Vector3(0.25, -0.35, -0.05),
+    colEntranceW,   // 色谱柱入口
+];
+const curveCarrierStandby = new THREE.CatmullRomCurve3(carrierStandbyPoints);
+
+// 进样路径（段1）：定量环出口 → Port4→Port5(阀内4↔5) → 色谱柱入口
+const seg1Points = [
+    loopExitW,
+    vp(3),   // Port4 → (阀内4↔5导通) → Port5
+    vp(4),   // Port5 → 色谱柱连接管
+    new THREE.Vector3(-0.46, -0.29, -0.08),
+    new THREE.Vector3(-0.30, -0.15, -0.08),
+    new THREE.Vector3(0.00, -0.20, -0.05),
+    new THREE.Vector3(0.25, -0.35, -0.05),
+    colEntranceW,
+];
+const curveSeg1 = new THREE.CatmullRomCurve3(seg1Points);
+
+// 色谱柱（段2）
+const curveSeg2 = columnGroup.userData.spiralCurve;
+const seg2Offset = columnGroup.position.clone();
+
+// 检测路径（段3）：色谱柱出口 → 检测器
+const seg3Points = [
+    colExitW,
+    new THREE.Vector3(0.32, -0.42, -0.08),
+    new THREE.Vector3(0.42, -0.33, -0.10),
+];
+const curveSeg3 = new THREE.CatmullRomCurve3(seg3Points);
+
+function getWorldPosition(segment, progress) {
+    const p = Math.min(Math.max(progress, 0), 1);
+    if (segment === 0)  return curveSampling.getPointAt(p);       // 采样前段：钢瓶→Port3→4→定量环
+    if (segment === -1) {  // 定量环螺旋 — 精确参数方程 cos(θ)*R, y=-H/2+t*H, sin(θ)*R
+        const angle = p * Math.PI * 2 * loopTurns;
+        return new THREE.Vector3(
+            Math.cos(angle) * loopRadius,
+            -loopHeight / 2 + p * loopHeight,
+            Math.sin(angle) * loopRadius
+        ).add(loopOffset);
+    }
+    if (segment === 4)  return curveSamplingVent.getPointAt(p);  // 采样后段：定量环→Port1→2→6→放空
+    if (segment === 5)  return curveCarrierInj.getPointAt(p);    // 载气进样预段：EPC→Port9→8→B→10→1→定量环
+    if (segment === 6)  return curveCarrierStandby.getPointAt(p); // 载气待机：EPC→9→10→B→8→7→C→5→6→A→2→1→环
+    if (segment === 1)  return curveSeg1.getPointAt(p);           // 进样：定量环出口→Port4→5→柱入口
+    if (segment === 2)  return curveSeg2.getPointAt(p).clone().add(seg2Offset); // 色谱柱
+    if (segment === 3)  return curveSeg3.getPointAt(p);           // 柱出口→检测器
+    return new THREE.Vector3();
+}
+
+// ======================== 状态机 ========================
+const Stage = { IDLE: -1, SAMPLING: 0, STABILIZING: 5, INJECTING: 1, SEPARATING: 2, DETECTING: 3, COMPLETE: 4, IGNITING: 6 };
+let currentStage = Stage.IDLE;
+let stageTimer = 0;
+let animSpeed = 1.0;
+let isPaused = false;
+let fidLit = false;  // FID 是否已点火
+let igniteTargetStage = Stage.SAMPLING;  // 点火完成后进入哪个阶段
+let solenoidOpen = true;  // 载气电磁阀：待机/进样时导通，采样时关闭
+const solenoidLedMat = solenoidValve.userData.ledMat;
+
+const chromatogramEvents = [];
+let chromaTime = 0;
+let lastChromaUpdate = 0;
+
+function resetAll() {
+    currentStage = Stage.IDLE; stageTimer = 0;
+    chromaTime = 0; chromatogramEvents.length = 0;
+    isPaused = false;
+    lastChromaUpdate = 0;
+
+    // 重置阶段提示
+    stageInfoTitle.textContent = '准备就绪';
+    stageInfoTitle.style.color = '#ffb74d';
+    stageInfoDesc.textContent = '待机（电磁阀ON·阀INJECT位）：载气N₂吹扫定量环→色谱柱 ｜ EPC→电磁阀→9→(8↔9)→8→B→10→(1↔10)→1→环→4→(4↔5)→5→柱';
+    valveGlowMat.opacity = 0;
+    valveGlowRing.visible = false;
+    // 重置进样阀LED为关闭状态（灰色）
+    inletValveLedMat.color.set(0x444444);
+    inletValveLedMat.emissive.set(0x222222);
+    inletValveLedMat.emissiveIntensity = 0.3;
+
+    // 重置载气电磁阀为导通状态（绿色LED）
+    solenoidOpen = true;
+    solenoidLedMat.color.set(0x00cc44);
+    solenoidLedMat.emissive.set(0x00aa33);
+    solenoidLedMat.emissiveIntensity = 0.8;
+
+    particlePool.forEach(p => {
+        p.active = false; p.segment = 0; p.progress = 0; p.delay = 0;
+        p.mesh.visible = false;
+        if (!p.isCarrier) p.mesh.material = mixedSampleMat;  // 重置为混合气颜色
+    });
+    // 载气粒子重置到待机路径（seg6：EPC→阀→定量环，持续循环）
+    particlePool.forEach(p => {
+        if (p.isCarrier) {
+            p.active = false; p.segment = 6; p.progress = Math.random();
+            p.mesh.visible = false;
+        }
+    });
+    // EPC 流动粒子 — 始终活跃（EPC 默认开启），样气路径待采样时激活
+    epcFlowPool.forEach(p => {
+        p.active = true; p.progress = Math.random();
+        p.mesh.visible = (p.name !== 'Cyl-Sample');  // 样气仅在采样时可见
+    });
+
+    // 重置阀角度（待机=ON/INJECT位，36°）
+    const valveRotor = sampleValve.getObjectByName('valveRotor');
+    if (valveRotor) valveRotor.rotation.z = Math.PI / 5;
+
+    injectGlow.intensity = 0;
+    detectorGlow.intensity = 0;
+
+    // 重置 FID 火焰和状态
+    fidLit = false;
+    igniteTargetStage = Stage.SAMPLING;
+    fidFlameGroup.visible = false;
+    outerFlame.scale.setScalar(1);
+    outerFlame.material.opacity = 0.7;
+    fidStatusLedMat.color.set(0x444444);
+    fidStatusLedMat.emissive.set(0x222222);
+    fidStatusLedMat.emissiveIntensity = 0.3;
+    fidStatusLabel.element.textContent = 'FID: 未点火';
+    sparkPool.forEach(p => { p.life = 0; p.mesh.visible = false; });
+    btnIgnite.textContent = '🔥 点火';
+    btnIgnite.style.opacity = '1';
+
+    updateStageDots();
+    updateChromaCanvas(true);
+    btnStart.textContent = '▶ 开始';
+}
+
+function updateStageDots() {
+    stageDots.forEach((dot, i) => {
+        dot.classList.remove('done', 'current');
+        if (currentStage > i || (currentStage === Stage.STABILIZING && i === 0)) dot.classList.add('done');
+        if (currentStage === i || (currentStage === Stage.STABILIZING && i === 1)) dot.classList.add('current');
+    });
+}
+
+// ======================== 色谱图（渲染到 HMI 屏幕纹理） ========================
+function updateChromaCanvas(clearAll = false) {
+    if (clearAll) chromatogramEvents.length = 0;
+    updateHMIChroma();
+}
+
+function updateHMIChroma() {
+    const w = hmiChromaCanvas.width, h = hmiChromaCanvas.height;
+    const ctx = hmiChromaCtx;
+
+    ctx.fillStyle = '#060e14';
+    ctx.fillRect(0, 0, w, h);
+
+    const m = { top: 40, right: 20, bottom: 30, left: 45 };
+    const pw = w - m.left - m.right;
+    const ph = h - m.top - m.bottom;
+
+    // 网格
+    ctx.strokeStyle = 'rgba(0,150,90,0.12)';
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i <= 8; i++) {
+        const x = m.left + (pw / 8) * i;
+        ctx.beginPath(); ctx.moveTo(x, m.top); ctx.lineTo(x, m.top + ph); ctx.stroke();
+    }
+    for (let i = 0; i <= 5; i++) {
+        const y = m.top + (ph / 5) * i;
+        ctx.beginPath(); ctx.moveTo(m.left, y); ctx.lineTo(m.left + pw, y); ctx.stroke();
+    }
+
+    // 坐标轴
+    ctx.strokeStyle = 'rgba(0,200,120,0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(m.left, m.top); ctx.lineTo(m.left, m.top + ph);
+    ctx.lineTo(m.left + pw, m.top + ph);
+    ctx.stroke();
+
+    // 标题
+    ctx.fillStyle = '#00cc77';
+    ctx.font = 'bold 13px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('实时色谱图', w / 2, 22);
+
+    // 轴标签
+    ctx.fillStyle = 'rgba(0,200,120,0.5)';
+    ctx.font = '8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('保留时间 →', m.left + pw / 2, m.top + ph + 16);
+    ctx.save();
+    ctx.translate(12, m.top + ph / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('响应', 0, 0);
+    ctx.restore();
+
+    // 状态指示
+    const statusMap = { [-1]: '待机', 0: '采样中...', 1: '进样中...', 2: '分离中...', 3: '检测中...', 4: '完成' };
+    const status = statusMap[currentStage] || '待机';
+    ctx.fillStyle = (currentStage >= 0 && currentStage < 4) ? '#00ff88' : '#666666';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(status, w - m.right, 22);
+
+    // 色谱峰
+    const totalTime = Math.max(CONFIG.stageDurations[2] + CONFIG.stageDurations[3], 1);
+    chromatogramEvents.forEach(evt => {
+        const x = m.left + (evt.time / totalTime) * pw;
+        const peakH = ph * 0.6 * evt.intensity;
+        const sigma = pw * 0.019;
+        const color = CONFIG.componentColors[evt.compIndex];
+        const r = (color >> 16) & 0xff, g = (color >> 8) & 0xff, b = color & 0xff;
+        for (let px = Math.max(m.left, x - sigma * 3); px <= Math.min(m.left + pw, x + sigma * 3); px += 1) {
+            const dx = (px - x) / sigma;
+            const y = peakH * Math.exp(-0.5 * dx * dx);
+            if (y > 0.15) {
+                ctx.fillStyle = `rgba(${r},${g},${b},0.8)`;
+                ctx.fillRect(px, m.top + ph - y, 1, y);
+            }
+        }
+    });
+
+    hmiTexture.needsUpdate = true;
+}
+
+function recordChromatogramEvent(compIndex, intensity) {
+    chromatogramEvents.push({ time: chromaTime, intensity: Math.min(intensity, 1), compIndex });
+    updateHMIChroma();
+}
+
+function initChromaCanvas() {
+    // HMI 屏幕色谱图通过 Canvas 纹理渲染，无需初始化 DOM canvas
+}
+
+// ======================== 粒子激活 ========================
+function activateParticles(count, compMask = 0b1111, startSeg = 0) {
+    let activated = 0;
+    const comps = [];
+    for (let c = 0; c < 4; c++) { if (compMask & (1 << c)) comps.push(c); }
+    if (comps.length === 0) return 0;
+
+    for (const p of particlePool) {
+        if (activated >= count) break;
+        if (p.active || !comps.includes(p.compIndex)) continue;
+        p.active = true; p.segment = startSeg; p.progress = 0;
+        p.speed = CONFIG.componentSpeeds[p.compIndex] * CONFIG.particleBaseSpeed;
+        p.delay = Math.random() * 0.3;
+        p.mesh.visible = true;
+        p.mesh.material = mixedSampleMat;  // 进柱前统一为混合气颜色
+        p.mesh.position.copy(getWorldPosition(startSeg, 0));
+        activated++;
+    }
+    return activated;
+}
+
+// ======================== 视角快捷键 ========================
+const VIEWS = {
+    overview:  { pos: [1.8, 0.2, 3.5],  target: [0, -0.2, 0] },
+    front:     { pos: [0, 0.35, 2.8],   target: [0, 0.15, 0] },
+    right:     { pos: [3.0, 0.1, 0.2],  target: [0, -0.1, 0] },
+    top:       { pos: [0, 3.0, 0.05],   target: [0, -0.50, 0] },
+    oven:      { pos: [0, -0.55, 1.05], target: [0, -0.45, -0.05] },
+    screen:    { pos: [0, 0.62, 1.20],  target: [0, 0.62, 0.45] },
+};
+let viewTarget = null;
+
+function switchView(name) {
+    const v = VIEWS[name];
+    if (!v) return;
+    viewTarget = {
+        pos: new THREE.Vector3(...v.pos),
+        target: new THREE.Vector3(...v.target),
+    };
+}
+
+function highlightViewBtn(name) {
+    document.querySelectorAll('.btn-view').forEach(b => {
+        b.classList.toggle('active', b.dataset.view === name);
+    });
+}
+
+// ======================== 主循环 ========================
+const clock = new THREE.Clock();
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    const rawDt = Math.min(clock.getDelta(), 0.1);
+    const dt = isPaused ? 0 : rawDt * animSpeed;
+    controls.update();
+
+    // ---- 状态机 ----
+    if (!isPaused && currentStage !== Stage.IDLE && currentStage !== Stage.COMPLETE) {
+        stageTimer += dt;
+
+        switch (currentStage) {
+            case Stage.IGNITING:
+                updateIgnitingStage(dt);
+                if (stageTimer >= CONFIG.ignitingDuration) {
+                    fidLit = true;
+                    fidStatusLabel.element.textContent = 'FID: 已点燃';
+                    fidStatusLedMat.color.set(0x00cc44);
+                    fidStatusLedMat.emissive.set(0x00aa33);
+                    fidStatusLedMat.emissiveIntensity = 0.8;
+                    if (igniteTargetStage === Stage.IDLE) {
+                        // 手动点火模式：点完火回到待机
+                        currentStage = Stage.IDLE; stageTimer = 0;
+                        isPaused = false;  // 保持非暂停以显示火焰闪烁
+                        btnIgnite.textContent = '🔥 已点火';
+                        btnIgnite.style.opacity = '0.5';
+                        stageInfoTitle.textContent = '准备就绪 — FID 已点燃';
+                        stageInfoTitle.style.color = '#ffb74d';
+                        stageInfoDesc.textContent = 'FID 火焰已建立，基线稳定 ｜ 点击「开始」启动色谱分析';
+                    } else {
+                        transitionTo(Stage.SAMPLING);
+                    }
+                }
+                break;
+            case Stage.SAMPLING:
+                updateSamplingStage(dt);
+                if (stageTimer >= CONFIG.stageDurations[0]) transitionTo(Stage.STABILIZING);
+                break;
+            case Stage.STABILIZING:
+                // 稳定阶段：定量环已充满，等待压力平衡（粒子冻结在定量环中）
+                if (stageTimer >= CONFIG.stageDurations[5]) transitionTo(Stage.INJECTING);
+                break;
+            case Stage.INJECTING:
+                updateInjectingStage(dt);
+                if (stageTimer >= CONFIG.stageDurations[1]) transitionTo(Stage.SEPARATING);
+                break;
+            case Stage.SEPARATING:
+                if (stageTimer >= CONFIG.stageDurations[2]) transitionTo(Stage.DETECTING);
+                break;
+            case Stage.DETECTING:
+                updateDetectingStage(dt);
+                if (stageTimer >= CONFIG.stageDurations[3]) transitionTo(Stage.COMPLETE);
+                break;
+        }
+    }
+
+    // ---- IDLE 状态已点火火焰动画 ----
+    if (currentStage === Stage.IDLE && fidLit && !isPaused) {
+        if (!fidFlameGroup.visible) {
+            fidFlameGroup.visible = true;
+            detectorGlow.intensity = 1.5;
+        }
+        // 轻微闪烁
+        const flicker = 1 + Math.sin(performance.now() * 0.008) * 0.08 + Math.sin(performance.now() * 0.013) * 0.05;
+        fidFlameGroup.scale.setScalar(flicker);
+    }
+
+    // ---- 粒子更新 ----
+    updateParticles(dt);
+    updateEpcFlowParticles(dt);
+
+    // ---- 色谱图时间 ----
+    if (!isPaused && (currentStage === Stage.SEPARATING || currentStage === Stage.DETECTING)) {
+        chromaTime += dt;
+        if (chromaTime - lastChromaUpdate > 0.15) {
+            lastChromaUpdate = chromaTime;
+            updateChromaCanvas();
+        }
+    }
+
+    // ---- 视角平滑过渡 ----
+    if (viewTarget) {
+        const f = 0.07;
+        camera.position.lerp(viewTarget.pos, f);
+        controls.target.lerp(viewTarget.target, f);
+        if (camera.position.distanceTo(viewTarget.pos) < 0.005) viewTarget = null;
+    }
+
+    renderer.render(scene, camera);
+    labelRenderer.render(scene, camera);
+}
+
+function transitionTo(newStage) {
+    currentStage = newStage; stageTimer = 0;
+    updateStageDots();
+
+    // 触发阶段标题动画
+    stageInfoBox.classList.add('highlight');
+    setTimeout(() => stageInfoBox.classList.remove('highlight'), 300);
+
+    switch (newStage) {
+        case Stage.IGNITING:
+            stageInfoTitle.textContent = '🔥 点火中 — FID 氢火焰点燃';
+            stageInfoDesc.textContent = 'H₂+Air 混合 → 点火器放电 → 火焰建立 → 基线稳定';
+            fidStatusLabel.element.textContent = 'FID: 未点火';
+            fidStatusLedMat.color.set(0x444444);
+            fidStatusLedMat.emissive.set(0x222222);
+            fidStatusLedMat.emissiveIntensity = 0.3;
+            // 清除旧火花
+            sparkPool.forEach(p => { p.life = 0; p.mesh.visible = false; });
+            fidFlameGroup.visible = false;
+            detectorGlow.intensity = 0;
+            break;
+        case Stage.SAMPLING:
+            // 阀在OFF位(0°)：1↔2, 3↔4, 5↔6, 7↔8, 9↔10
+            // 样气: 进样阀开 → Port3→4→[定量环]→1→2→[J1]→6→放空
+            const valveR0 = sampleValve.getObjectByName('valveRotor');
+            if (valveR0) valveR0.rotation.z = 0;
+            // 打开样气进样阀（LED绿色）
+            inletValveLedMat.color.set(0x00cc44);
+            inletValveLedMat.emissive.set(0x00aa33);
+            inletValveLedMat.emissiveIntensity = 0.8;
+            // 关闭载气电磁阀（LED灰/红，防止载气干扰定量环填充）
+            solenoidOpen = false;
+            solenoidLedMat.color.set(0xcc3333);
+            solenoidLedMat.emissive.set(0x880000);
+            solenoidLedMat.emissiveIntensity = 0.6;
+            activateParticles(CONFIG.particleCount, 0b1111, 0);
+            injectGlow.intensity = 0.5;
+            valveGlowMat.opacity = 0;
+            stageInfoTitle.textContent = '🔴 采样中 — 充满定量环';
+            stageInfoTitle.style.color = '#ffb74d';
+            stageInfoDesc.textContent = '载气电磁阀关闭 ｜ 样气进样阀开：样气→Port3→(3↔4)→Port4→[定量环]→Port1→(1↔2)→Port2→A→Port6→放空';
+            break;
+        case Stage.STABILIZING:
+            // 稳定阶段：阀保持OFF位，定量环充满后关闭进样阀等待压力平衡
+            // 载气电磁阀保持关闭，定量环内样品静止平衡
+            inletValveLedMat.color.set(0x444444);
+            inletValveLedMat.emissive.set(0x222222);
+            inletValveLedMat.emissiveIntensity = 0.3;
+            // 载气电磁阀保持关闭
+            if (solenoidOpen) { solenoidOpen = false; solenoidLedMat.color.set(0xcc3333); solenoidLedMat.emissive.set(0x880000); solenoidLedMat.emissiveIntensity = 0.6; }
+            valveGlowMat.opacity = 0;
+            injectGlow.intensity = 0.3;
+            stageInfoTitle.textContent = '⏳ 稳定中 — 定量环压力平衡';
+            stageInfoTitle.style.color = '#fff176';
+            stageInfoDesc.textContent = '进样阀关闭 ｜ 定量环内样品静止·压力平衡 ｜ 载气电磁阀关闭 ｜ 等待进样...';
+            break;
+        case Stage.INJECTING:
+            // 阀旋转至ON位(36°)：1↔10, 2↔3, 4↔5, 8↔9
+            // 载气：EPC→Port9→8(8↔9)→B→Port10→1(10↔1)→定量环→4→5(4↔5)→色谱柱
+            // 关闭样气进样阀（LED灰色，节省样气）
+            inletValveLedMat.color.set(0x444444);
+            inletValveLedMat.emissive.set(0x222222);
+            inletValveLedMat.emissiveIntensity = 0.3;
+            // 重新打开载气电磁阀（LED绿色，载气推样品入柱）
+            solenoidOpen = true;
+            solenoidLedMat.color.set(0x00cc44);
+            solenoidLedMat.emissive.set(0x00aa33);
+            solenoidLedMat.emissiveIntensity = 0.8;
+            stageInfoTitle.textContent = '🔄 进样注入 — 阀门切换 ON 位';
+            stageInfoTitle.style.color = '#ff7043';
+            stageInfoDesc.textContent = '载气电磁阀ON ｜ 十通阀36° ON位：1↔10 2↔3 4↔5 8↔9 — 载气 Port9→8→10→1→[定量环]→4→5→色谱柱→FID';
+            // 阀门高亮脉冲
+            valveGlowRing.visible = true;
+            valveGlowMat.opacity = 0.9;
+            // 样气粒子：在定量环中的保留，在采样路径上的迁移至定量环
+            particlePool.forEach(p => {
+                if (p.isCarrier) return;
+                if (p.active) {
+                    if (p.segment === -1) {
+                        // 已在定量环中，保留，将被载气推出
+                    } else if (p.segment === 0 || p.segment === 4) {
+                        // 采样路径上的粒子，迁移至定量环（避免丢失）
+                        p.segment = -1; p.progress = Math.random();
+                    } else {
+                        p.active = false; p.mesh.visible = false;
+                    }
+                }
+            });
+            // 载气粒子：分散在阀路各段，展示阀门切换气路（阀区为主）
+            particlePool.forEach((p, i) => {
+                if (!p.isCarrier) return;
+                p.active = true; p.mesh.visible = true;
+                // 按比例分配到不同阀路段，确保阀区粒子密集可见
+                const r = i / carrierCount;
+                if (r < 0.35)      { p.segment = 5;  p.progress = Math.random(); }       // EPC→Port9→8→10→1 (阀输入侧)
+                else if (r < 0.55) { p.segment = -1; p.progress = Math.random(); }        // 定量环 (载气推送样气)
+                else if (r < 0.80) { p.segment = 1;  p.progress = Math.random() * 0.6; }  // Port4→5→色谱柱 (阀输出侧)
+                else               { p.segment = 2;  p.progress = Math.random() * 0.3; }  // 色谱柱前端
+            });
+            injectGlow.intensity = 2.5;
+            break;
+        case Stage.SEPARATING:
+            valveGlowMat.opacity = 0;
+            valveGlowRing.visible = false;
+            // 载气电磁阀保持导通（从INJECTING阶段已打开）
+            if (!solenoidOpen) { solenoidOpen = true; solenoidLedMat.color.set(0x00cc44); solenoidLedMat.emissive.set(0x00aa33); solenoidLedMat.emissiveIntensity = 0.8; }
+            stageInfoTitle.textContent = '🔬 分离中 — 组分在色谱柱内迁移';
+            stageInfoTitle.style.color = '#4fc3f7';
+            stageInfoDesc.textContent = '载气N₂持续流过色谱柱 ｜ 各组分因保留时间差异逐级分离（轻→快，重→慢）';
+            injectGlow.intensity = 1.0;
+            particlePool.forEach(p => {
+                // 载气粒子：从各进样段统一迁移至色谱柱
+                if (p.isCarrier && p.active && (p.segment === 5 || p.segment === -1 || p.segment === 1)) {
+                    p.segment = 2; p.progress = Math.random() * 0.3;
+                }
+                // 样气粒子：在进样路径末尾或还在定量环中的，迁移至色谱柱
+                if (!p.isCarrier && p.active && p.segment === 1 && p.progress >= 0.95) { p.segment = 2; p.progress = 0; }
+                if (!p.isCarrier && p.active && p.segment === -1) { p.segment = 1; p.progress = 0; }
+            });
+            break;
+        case Stage.DETECTING:
+            stageInfoTitle.textContent = '🔥 检测中 — FID 氢火焰离子化检测';
+            stageInfoTitle.style.color = '#ef5350';
+            stageInfoDesc.textContent = '各组分依次进入FID → 氢火焰离子化 → 电信号 → 实时色谱图 ｜ 载气电磁阀保持ON';
+            injectGlow.intensity = 0;
+            detectorGlow.intensity = 3;
+            // 载气电磁阀保持导通
+            if (!solenoidOpen) { solenoidOpen = true; solenoidLedMat.color.set(0x00cc44); solenoidLedMat.emissive.set(0x00aa33); solenoidLedMat.emissiveIntensity = 0.8; }
+            // FID 火焰保持已点亮状态
+            if (!fidFlameGroup.visible) fidFlameGroup.visible = true;
+            if (outerFlame.material.opacity < 0.3) outerFlame.material.opacity = 0.7;
+            outerFlame.scale.setScalar(1);
+            fidStatusLedMat.color.set(0x00cc44);
+            fidStatusLedMat.emissive.set(0x00aa33);
+            fidStatusLedMat.emissiveIntensity = 0.8;
+            break;
+        case Stage.COMPLETE:
+            stageInfoTitle.textContent = '✅ 分析完成';
+            stageInfoTitle.style.color = '#66bb6a';
+            stageInfoDesc.textContent = '全部组分已检测完毕，色谱图完整生成 ｜ 十通阀保持ON位、载气继续吹扫';
+            detectorGlow.intensity = 0;
+            // FID 保持点燃状态（不自动熄灭）
+            // 十通阀保持 ON 位（36°），等同于待机吹扫状态
+            btnStart.textContent = '▶ 开始';
+            updateChromaCanvas();
+            valveGlowMat.opacity = 0;
+            valveGlowRing.visible = false;
+            break;
+    }
+}
+
+// ---- 点火阶段：FID 点火过程 ----
+function updateIgnitingStage(dt) {
+    const progress = stageTimer / CONFIG.ignitingDuration;
+
+    // 火花粒子效果
+    sparkPool.forEach(p => {
+        if (p.life <= 0 && Math.random() < 0.3) {
+            p.life = 0.4 + Math.random() * 0.5;
+            p.mesh.position.copy(p.origin);
+            p.vel.set((Math.random() - 0.5) * 0.08, Math.random() * 0.06, (Math.random() - 0.5) * 0.08);
+            p.mesh.visible = true;
+            p.mesh.material.opacity = 1;
+        }
+        if (p.life > 0) {
+            p.life -= dt;
+            p.mesh.position.add(p.vel.clone().multiplyScalar(dt * 5));
+            p.vel.y -= dt * 0.02;
+            p.mesh.material.opacity = Math.max(0, p.life / 0.9);
+            if (p.life <= 0) { p.mesh.visible = false; p.mesh.material.opacity = 0; }
+        }
+    });
+
+    // 火焰渐亮
+    if (progress > 0.4 && !fidFlameGroup.visible) {
+        fidFlameGroup.visible = true;
+        detectorGlow.intensity = 0;
+    }
+    if (fidFlameGroup.visible) {
+        const flameBrightness = Math.min(1, (progress - 0.4) / 0.5);
+        outerFlame.scale.setScalar(0.4 + flameBrightness * 0.6);
+        outerFlame.material.opacity = 0.2 + flameBrightness * 0.5;
+        detectorGlow.intensity = flameBrightness * 2.5;
+
+        // 火焰闪烁
+        const flicker = 1 + (Math.sin(stageTimer * 20) * 0.15 + Math.sin(stageTimer * 37) * 0.1);
+        fidFlameGroup.scale.setScalar(flameBrightness * flicker);
+    }
+
+    // LED 从灰色→绿色
+    const ledBrightness = Math.min(1, progress / 0.6);
+    fidStatusLedMat.color.setRGB(0.1 + ledBrightness * 0.1, 0.3 + ledBrightness * 0.5, 0.1 + ledBrightness * 0.1);
+    fidStatusLedMat.emissive.setRGB(0.05, 0.1 + ledBrightness * 0.4, 0.05);
+    fidStatusLedMat.emissiveIntensity = 0.3 + ledBrightness * 0.5;
+}
+
+// ---- 采样阶段：样气经预处理→阀→定量环→放空 ----
+function updateSamplingStage(dt) {
+    injectGlow.intensity = 0.3 + Math.sin(stageTimer * 3) * 0.2;
+}
+
+// ---- 进样阶段：十通阀旋转36°切换流路，载气吹扫定量环 ----
+function updateInjectingStage(dt) {
+    const valveRotor = sampleValve.getObjectByName('valveRotor');
+    const progress = Math.min(stageTimer / CONFIG.stageDurations[1], 1);
+
+    // 阀旋转 36°（十通阀端口间距）
+    if (valveRotor) {
+        const targetAngle = Math.PI / 5 * Math.min(progress / 0.5, 1);
+        const easeAngle = progress < 0.5
+            ? targetAngle
+            : Math.PI / 5 + Math.sin((progress - 0.5) / 0.5 * Math.PI) * 0.05;
+        valveRotor.rotation.z = easeAngle;
+    }
+
+    // 阀门高亮环脉冲效果
+    valveGlowMat.opacity = 0.5 + Math.sin(stageTimer * 10) * 0.4;
+    injectGlow.intensity = 2 + Math.sin(stageTimer * 6) * 1;
+}
+
+// ---- 检测阶段 ----
+function updateDetectingStage(dt) {
+    detectorGlow.intensity = 1.8 + Math.sin(stageTimer * 6) * 1.2;
+    // FID 火焰闪烁
+    const flicker = 1 + Math.sin(stageTimer * 15) * 0.12 + Math.sin(stageTimer * 33) * 0.08 + Math.random() * 0.05;
+    fidFlameGroup.scale.setScalar(flicker);
+    outerFlame.material.opacity = 0.55 + Math.sin(stageTimer * 10) * 0.15;
+}
+
+// ---- EPC 气路流动粒子更新（EPC 默认常开，样气仅在采样时流动） ----
+function updateEpcFlowParticles(dt) {
+    if (isPaused) return;
+    epcFlowPool.forEach(p => {
+        // 样气路径：仅在采样阶段（进样阀打开）时显示流动
+        if (p.name === 'Cyl-Sample') {
+            if (currentStage !== Stage.SAMPLING) {
+                p.mesh.visible = false;
+                return;
+            }
+            p.mesh.visible = true;
+        }
+        // FID 气体（H₂/Air）始终流动（FID 默认点火状态）
+        p.progress += p.speed * dt * animSpeed;
+        if (p.progress >= 1.0) p.progress -= 1.0;
+        const pt = p.curve.getPointAt(p.progress);
+        p.mesh.position.copy(pt);
+    });
+}
+
+// ---- 粒子统一更新 ----
+function updateParticles(dt) {
+    // ---- 载气粒子独立更新（持续循环流动） ----
+    if (!isPaused) {
+        particlePool.forEach(p => {
+            if (!p.isCarrier) return;
+            if (!p.active) { p.active = true; p.mesh.visible = true; }
+            if (!p.active) return;
+
+            const speed = 0.55;
+
+            if (currentStage === Stage.IDLE) {
+                // IDLE：载气电磁阀导通，沿待机路径吹扫定量环+色谱柱
+                if (!solenoidOpen) solenoidOpen = true;
+                if (p.segment === 6) {
+                    p.progress += speed * 0.40 * dt;
+                    if (p.progress >= 1.0) { p.progress = 0; }
+                } else {
+                    p.segment = 6; p.progress = Math.random();
+                }
+
+            } else if (currentStage === Stage.SAMPLING || currentStage === Stage.STABILIZING) {
+                // SAMPLING/STABILIZING：载气电磁阀关闭，无载气流动
+                if (solenoidOpen) solenoidOpen = false;
+                p.mesh.visible = false;
+                return;  // 不更新载气粒子位置
+
+            } else if (currentStage === Stage.INJECTING) {
+                // INJECTING：载气电磁阀重新导通，载气推送样品
+                if (!solenoidOpen) solenoidOpen = true;
+                // 载气完整阀路 — EPC→阀(9→8→B→10→1)→定量环→(4→5)→色谱柱→FID→循环
+                // 阀区流速较慢，便于观察载气与样气的流动
+                if (p.segment === 5) {
+                    p.progress += speed * 0.45 * dt;  // EPC→阀区（慢，展示阀端口流动）
+                    if (p.progress >= 1.0) { p.segment = -1; p.progress = 0; }
+                } else if (p.segment === -1) {
+                    p.progress += speed * 0.40 * dt;  // 定量环（慢，展示载气推送样气叠加）
+                    if (p.progress >= 1.0) { p.segment = 1; p.progress = 0; }
+                } else if (p.segment === 1) {
+                    p.progress += speed * 0.65 * dt;  // 阀→色谱柱（稍慢）
+                    if (p.progress >= 1.0) { p.segment = 2; p.progress = 0; }
+                } else if (p.segment === 2) {
+                    p.progress += speed * dt;
+                    if (p.progress >= 1.0) { p.segment = 3; p.progress = 0; }
+                } else if (p.segment === 3) {
+                    p.progress += speed * 1.2 * dt;
+                    if (p.progress >= 1.0) { p.segment = 5; p.progress = 0; }
+                } else {
+                    // 非进样段的载气粒子迁移至进样路径
+                    p.segment = 5; p.progress = Math.random();
+                }
+            } else {
+                // SEPARATING/DETECTING：载气在色谱柱→检测器之间循环
+                if (p.segment === 2) {
+                    p.progress += speed * dt;
+                    if (p.progress >= 1.0) { p.segment = 3; p.progress = 0; }
+                } else if (p.segment === 3) {
+                    p.progress += speed * 1.2 * dt;
+                    if (p.progress >= 1.0) { p.segment = 2; p.progress = 0; }
+                } else {
+                    // 非柱区载气粒子迁移至色谱柱
+                    p.segment = 2; p.progress = Math.random();
+                }
+            }
+            // 更新载气粒子位置
+            p.mesh.position.copy(getWorldPosition(p.segment, p.progress));
+        });
+    }
+
+    particlePool.forEach(p => {
+        if (!p.active || p.isCarrier) return;
+
+        if (p.delay > 0) {
+            p.delay -= dt;
+            return;
+        }
+
+        // 采样阶段：粒子沿采样路径 → 填充定量环 → 放空
+        // 稳定阶段：粒子在定量环中保持静止
+        if (currentStage <= Stage.INJECTING) {
+            if (currentStage === Stage.STABILIZING) {
+                // 稳定阶段：定量环中粒子保持不动，等待压力平衡
+                if (p.segment === -1) {
+                    // 已在定量环中，保持位置不变（不进不退）
+                    return;  // 不更新位置
+                } else {
+                    // 不在定量环中的粒子隐藏
+                    p.active = false; p.mesh.visible = false;
+                    return;
+                }
+            }
+            if (currentStage === Stage.SAMPLING && (p.segment === 0 || p.segment === -1 || p.segment === 4)) {
+                if (p.segment === 0) {
+                    p.progress += dt * 0.4;
+                    if (p.progress >= 1.0) { p.segment = -1; p.progress = 1.0; }  // 样气从顶部(Port4)进入定量环
+                }
+                if (p.segment === -1) {
+                    p.progress -= dt * 0.5;  // 样气从顶部螺旋流到底部(Port1)，p:1→0
+                    if (p.progress <= 0) { p.segment = 4; p.progress = 0; }
+                }
+                if (p.segment === 4) {
+                    p.progress += dt * 0.35;
+                    if (p.progress >= 1.0) { p.active = false; p.mesh.visible = false; }
+                }
+            }
+            if (currentStage === Stage.INJECTING) {
+                if (p.segment === -1) {
+                    // 样品在定量环中，被载气推出 → Port4→5→色谱柱
+                    p.progress += p.speed * 0.6 * dt;
+                    if (p.progress >= 1.0) { p.segment = 1; p.progress = 0; }
+                }
+                if (p.segment === 1) {
+                    p.progress += p.speed * 0.8 * dt;
+                    if (p.progress >= 1.0) { p.segment = 2; p.progress = 0; }
+                }
+            }
+        }
+
+        // 分离/检测阶段：沿色谱柱→检测器移动
+        if (currentStage >= Stage.SEPARATING) {
+            // 部分慢速粒子可能还在进样路径上，继续移动
+            if (p.segment === 1) {
+                p.progress += p.speed * 0.8 * dt;
+                if (p.progress >= 0.98) { p.segment = 2; p.progress = 0; }
+            }
+            if (p.segment === 2) {
+                p.progress += p.speed * dt;
+                if (p.progress >= 1.0) { p.segment = 3; p.progress = 0; }
+            }
+            if (p.segment === 3) {
+                p.progress += p.speed * 1.5 * dt;
+                if (p.progress >= 1.0) {
+                    p.active = false; p.mesh.visible = false;
+                    recordChromatogramEvent(p.compIndex, 0.25);
+                    detectorGlow.intensity = 4;
+                    setTimeout(() => { if (currentStage === Stage.DETECTING) detectorGlow.intensity = 2; }, 80);
+                }
+            }
+        }
+
+        if (p.active) {
+            p.mesh.position.copy(getWorldPosition(p.segment, p.progress));
+            // 进入色谱柱后切换为组分专属颜色（实现分离可视化）
+            if (!p.isCarrier && (p.segment === 2 || p.segment === 3) && p.mesh.material === mixedSampleMat) {
+                p.mesh.material = particleMats[p.compIndex];
+            }
+        }
+    });
+}
+
+// ======================== UI 事件 ========================
+btnStart.addEventListener('click', () => {
+    if (currentStage === Stage.IDLE || currentStage === Stage.COMPLETE) {
+        if (currentStage === Stage.COMPLETE) resetAll();
+        isPaused = false;
+        btnStart.textContent = '● 运行中';
+        chromaTime = 0; chromatogramEvents.length = 0;
+        updateChromaCanvas(true);
+        lastChromaUpdate = 0;
+        if (fidLit) {
+            // FID 已点火，直接进入采样
+            currentStage = Stage.SAMPLING; stageTimer = 0;
+            updateStageDots();
+            transitionTo(Stage.SAMPLING);
+        } else {
+            // 自动点火 → 然后进入采样
+            igniteTargetStage = Stage.SAMPLING;
+            currentStage = Stage.IGNITING; stageTimer = 0;
+            updateStageDots();
+            transitionTo(Stage.IGNITING);
+        }
+    }
+});
+
+btnIgnite.addEventListener('click', () => {
+    if (fidLit) return;  // 已点火，无需再次点火
+    if (currentStage === Stage.IDLE) {
+        igniteTargetStage = Stage.IDLE;  // 手动点火完成后回到待机
+        currentStage = Stage.IGNITING; stageTimer = 0;
+        isPaused = false;
+        updateStageDots();
+        btnIgnite.textContent = '🔥 点火中...';
+        transitionTo(Stage.IGNITING);
+    }
+});
+
+btnPause.addEventListener('click', () => {
+    if (currentStage === Stage.IDLE) return;
+    isPaused = !isPaused;
+    btnPause.textContent = isPaused ? '▶ 继续' : '⏸ 暂停';
+});
+
+btnReset.addEventListener('click', resetAll);
+
+speedSlider.addEventListener('input', () => {
+    animSpeed = parseFloat(speedSlider.value);
+    speedLabel.textContent = `速度: ${animSpeed}x`;
+});
+
+// 视角按钮
+document.querySelectorAll('.btn-view').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const view = btn.dataset.view;
+        switchView(view);
+        document.querySelectorAll('.btn-view').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    });
+});
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    initChromaCanvas();
+    updateChromaCanvas(true);
+});
+
+window.addEventListener('keydown', (e) => {
+    switch (e.key.toLowerCase()) {
+        case ' ': e.preventDefault(); btnStart.click(); break;
+        case 'p': btnPause.click(); break;
+        case 'r': if (!e.ctrlKey && !e.metaKey) btnReset.click(); break;
+        case 'arrowleft': speedSlider.value = Math.max(0.5, animSpeed - 0.25); speedSlider.dispatchEvent(new Event('input')); break;
+        case 'arrowright': speedSlider.value = Math.min(3, animSpeed + 0.25); speedSlider.dispatchEvent(new Event('input')); break;
+        // 视角快捷键
+        case '0': switchView('overview'); highlightViewBtn('overview'); break;
+        case '1': switchView('front'); highlightViewBtn('front'); break;
+        case '2': switchView('right'); highlightViewBtn('right'); break;
+        case '3': switchView('top'); highlightViewBtn('top'); break;
+        case '4': switchView('oven'); highlightViewBtn('oven'); break;
+        case '5': switchView('screen'); highlightViewBtn('screen'); break;
+    }
+});
+
+// ======================== 启动 ========================
+initChromaCanvas();
+updateChromaCanvas(true);
+resetAll();
+requestAnimationFrame(animate);
+
+console.log('✅ 工业在线气相色谱仪 3D 演示已就绪');
+console.log('  空格=开始 | P=暂停 | R=重置 | ←→=调速');
+</script>
+</body>
+</html>
